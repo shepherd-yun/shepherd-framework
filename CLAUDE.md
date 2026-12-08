@@ -41,7 +41,7 @@ mvn -P home,central deploy                # 签名并发布到 Maven Central（�
 - **Spring Boot 4 / Spring Framework 7**，不是 3.x。Web starter 叫 `spring-boot-starter-webmvc`（不是 `-web`），测试用 `spring-boot-starter-webmvc-test`。
 - **Jackson 3**：包名是 `tools.jackson.*`，类型是 `JsonMapper` 而不是 `ObjectMapper`；定制序列化走 `JsonMapperBuilderCustomizer`（见 `ShepherdWebAutoConfiguration.shepherdLongToStringCustomizer`，Long 全部序列化成字符串避免 JS 精度丢失）。
 - Redis 自动配置的类名在 Boot 4 里换了包，`@AutoConfiguration` 里用字符串形式 `afterName = "org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration"` 引用，别改成类引用（那个类不在本模块的编译期 classpath 上）。
-- **JSpecify 空安全**：每个包都有 `package-info.java` 标 `@NullMarked`，即默认不可为 null，可空处显式标 `@Nullable`。**新增包必须补上 `package-info.java`**。
+- **JSpecify 空安全**：不使用包级 `@NullMarked`（仓库里没有 `package-info.java`，新增包也不要加），只在可空处显式标 `@Nullable`。
 - **Lombok 必须排在 `spring-boot-configuration-processor` 之前**（`shepherd-parent/pom.xml` 的 `pluginManagement` 里的 `annotationProcessorPaths`）：`@Data` 生成的 getter/setter 要先存在，配置元数据处理器才扫得到属性。
 
 ## 依赖策略
@@ -106,7 +106,7 @@ mvn -P home,central deploy                # 签名并发布到 Maven Central（�
 ## 新增一项能力时的清单
 
 0. **先判断新类放 `shepherd-common`（或 `shepherd-common-mybatis`）还是 `shepherd-spring-boot-autoconfigure`**——按上面「依赖策略」的两条准入规则；大多数新能力的实现类会落在 autoconfigure，只有真正的契约类型（下游会直接 import 的 DTO/异常/SPI）才下沉到 common。
-1. 在 `com.shepherdyun.boot.<能力>` 下建包，补 `package-info.java` 的 `@NullMarked`。
+1. 在 `com.shepherdyun.boot.<能力>` 下建包。
 2. 重依赖加进 `shepherd-spring-boot-autoconfigure` 的 pom 并标 `optional=true`，版本收进 `shepherd-dependencies` 的 `dependencyManagement`。
 3. 写 `Shepherd<能力>AutoConfiguration`，每个 Bean 挂 `@ConditionalOnMissingBean`，按上面三种处置选一种应对缺依赖。
 4. 注册进 `AutoConfiguration.imports`。
