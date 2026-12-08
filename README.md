@@ -2,9 +2,9 @@
 
 后端工程地基：统一响应契约与自动包装、全局异常、TraceId（含 @Async 透传）、CORS、访问日志、防重复提交与限流、MyBatis-Plus 审计填充、JWT 认证链、OpenAPI 自动配置、对象存储（S3 协议 + 阿里云 OSS 原生）、单号生成、Excel 导入导出。
 
-**基线要求：Spring Boot 4.0.x / Java 21。** 105 个类是对着 Spring Framework 7 / Jackson 3（`tools.jackson.*`）编译的，低于此基线不保证可用（见下文「方式 B」的版本风险说明）。
+**基线要求：Spring Boot 4.2.x / Java 21。** 105 个类是对着 Spring Framework 7 / Jackson 3（`tools.jackson.*`）编译的，低于此基线不保证可用（见下文「方式 B」的版本风险说明）。
 
-多模块 Maven 工程，groupId 与基础包分别为 `com.shepherdyun` / `com.shepherdyun.boot`，版本统一为 `0.5.1`，发布在 [Maven Central](https://central.sonatype.com/namespace/com.shepherdyun)：
+多模块 Maven 工程，groupId 与基础包分别为 `com.shepherdyun` / `com.shepherdyun.boot`，版本统一为 `0.6.0`，发布在 [Maven Central](https://central.sonatype.com/namespace/com.shepherdyun)：
 
 | 制品 | 用途 |
 |---|---|
@@ -33,7 +33,7 @@
 <parent>
   <groupId>com.shepherdyun</groupId>
   <artifactId>shepherd-parent</artifactId>
-  <version>0.5.1</version>
+  <version>0.6.0</version>
   <relativePath/>
 </parent>
 
@@ -55,7 +55,7 @@
 
 **方式 B：import `shepherd-dependencies`（甲方已有自家 parent 时）**——只拿版本清单，不改变下游的 parent：
 
-> **版本风险**：`shepherd-dependencies` **不** import `spring-boot-dependencies`。若甲方 parent 钉在 Spring Boot 3.x，甲方自己的 dependencyManagement 会把 starter 传递进来的 `spring-boot-starter-webmvc` 等强降到 3.x——**依赖解析不会报错，编译也可能通过，但运行期会炸 `NoClassDefFoundError` / `NoSuchMethodError`**（本框架是对着 Spring Framework 7 / Jackson 3 编译的）。方式 B 接入前务必确认甲方 parent 的 Spring Boot 基线就是 4.0.x。
+> **版本风险**：`shepherd-dependencies` **不** import `spring-boot-dependencies`。若甲方 parent 钉在 Spring Boot 3.x，甲方自己的 dependencyManagement 会把 starter 传递进来的 `spring-boot-starter-webmvc` 等强降到 3.x——**依赖解析不会报错，编译也可能通过，但运行期会炸 `NoClassDefFoundError` / `NoSuchMethodError`**（本框架是对着 Spring Framework 7 / Jackson 3 编译的）。方式 B 接入前务必确认甲方 parent 的 Spring Boot 基线就是 4.2.x。
 
 ```xml
 <dependencyManagement>
@@ -63,7 +63,7 @@
     <dependency>
       <groupId>com.shepherdyun</groupId>
       <artifactId>shepherd-dependencies</artifactId>
-      <version>0.5.1</version>
+      <version>0.6.0</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -651,8 +651,8 @@ Central 要求非 pom 打包的制品必须带 `-sources.jar` 与 `-javadoc.jar`
 打 `v*` tag 会触发 `.github/workflows/publish.yml` 跑单测并发布。需要先在仓库 Secrets 里配置 `CENTRAL_TOKEN_USERNAME`、`CENTRAL_TOKEN_PASSWORD`、`GPG_PRIVATE_KEY`（`gpg --armor --export-secret-keys <KEY_ID>` 的完整输出）、`GPG_PASSPHRASE`。
 
 ```bash
-mvn versions:set -DnewVersion=0.5.1 && mvn versions:commit
-git commit -am "chore(release): 版本号改为 0.5.1" && git tag v0.5.1 && git push --follow-tags
+mvn versions:set -DnewVersion=0.6.0 && mvn versions:commit
+git commit -am "chore(release): 版本号改为 0.6.0" && git tag v0.6.0 && git push --follow-tags
 ```
 
 `versions:set` 会连 `shepherd-parent` 里 import BOM 的字面量版本一起改；手改时这两处必须同动。
