@@ -52,7 +52,7 @@ class ExcelErrorCodeTest {
 
         assertThat(ex.getErrorCode()).isEqualTo(ExcelErrorCode.PARSE_FAILED);
         assertThat(ex.getMessage()).isEqualTo("解析失败");
-        // BizException 无 cause 构造器，必须 initCause，否则 POI 栈会丢
+        // 丢了 cause，POI 的底层栈就没了
         assertThat(ex.getCause()).isSameAs(cause);
     }
 }

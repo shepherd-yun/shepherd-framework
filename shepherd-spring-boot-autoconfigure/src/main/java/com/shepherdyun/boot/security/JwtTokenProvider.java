@@ -93,9 +93,9 @@ public class JwtTokenProvider {
             return new LoginUser(Long.valueOf(c.getSubject()), c.get("username", String.class), roles, c.getId(),
                     attrs);
         } catch (ExpiredJwtException e) {
-            throw new BizException(CommonResultCode.TOKEN_EXPIRED);
+            throw new BizException(CommonResultCode.TOKEN_EXPIRED, e);
         } catch (JwtException | IllegalArgumentException e) {
-            throw new BizException(CommonResultCode.TOKEN_INVALID);
+            throw new BizException(CommonResultCode.TOKEN_INVALID, e);
         }
     }
 
@@ -108,9 +108,9 @@ public class JwtTokenProvider {
             Claims c = parseTyped(token, "refresh");
             return new RefreshClaims(Long.valueOf(c.getSubject()), c.getId());
         } catch (ExpiredJwtException e) {
-            throw new BizException(CommonResultCode.TOKEN_EXPIRED);
+            throw new BizException(CommonResultCode.TOKEN_EXPIRED, e);
         } catch (JwtException | IllegalArgumentException e) {
-            throw new BizException(CommonResultCode.TOKEN_INVALID);
+            throw new BizException(CommonResultCode.TOKEN_INVALID, e);
         }
     }
 

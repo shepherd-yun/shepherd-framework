@@ -32,11 +32,31 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    /**
+     * 带 cause 的业务异常是「包装了底层故障」，日志必须能看到 cause，否则线上只剩一个错误码：
+     * <ul>
+     *   <li>无 cause：业务主动抛出，warn 一行，与以往一致；</li>
+     *   <li>有 cause 且为 4xx 语义：warn 一行并附 cause 的类名与 message，不打栈——
+     *       伪造 token 之类可被外部批量触发，打栈会刷屏，而一行摘要已足够区分是哪种失败；</li>
+     *   <li>有 cause 且为 5xx 语义：error 带完整栈，这是真正需要排查的服务端故障。</li>
+     * </ul>
+     * 无论哪种，响应体只用 {@code ex.getMessage()}，cause 的信息不透给调用方。
+     */
     @ExceptionHandler(BizException.class)
     public Result<Void> handleBiz(BizException ex, HttpServletRequest request) {
-        log.warn("业务异常 {} {} -> [{}] {}",
-                request.getMethod(), request.getRequestURI(), ex.getErrorCode().getCode(), ex.getMessage());
-        return Result.fail(ex.getErrorCode().getCode(), ex.getMessage());
+        int code = ex.getErrorCode().getCode();
+        Throwable cause = ex.getCause();
+        if (cause == null) {
+            log.warn("业务异常 {} {} -> [{}] {}",
+                    request.getMethod(), request.getRequestURI(), code, ex.getMessage());
+        } else if (code >= 50000) {
+            log.error("业务异常 {} {} -> [{}] {}",
+                    request.getMethod(), request.getRequestURI(), code, ex.getMessage(), ex);
+        } else {
+            log.warn("业务异常 {} {} -> [{}] {} (cause: {})",
+                    request.getMethod(), request.getRequestURI(), code, ex.getMessage(), cause.toString());
+        }
+        return Result.fail(code, ex.getMessage());
     }
 
     /**

@@ -138,6 +138,17 @@ class JwtTokenProviderTest {
                 .isEqualTo(CommonResultCode.TOKEN_EXPIRED);
     }
 
+    /** 签名不匹配、格式错误、type 不对都报 40101，只有保留 cause 才能在日志里分清是哪一种（如两端密钥配置不一致）。 */
+    @Test
+    void invalid_signature_keeps_jjwt_exception_as_cause() {
+        JwtTokenProvider other = new JwtTokenProvider(jwtProps("another-secret-key-that-is-at-least-32-bytes!!"));
+        String forged = other.generateAccessToken(new LoginUser(42L, "alice", List.of(), "jti-1"));
+
+        assertThatThrownBy(() -> provider().parseAccess(forged))
+                .isInstanceOf(BizException.class)
+                .hasCauseInstanceOf(io.jsonwebtoken.security.SignatureException.class);
+    }
+
     @Test
     void refresh_token_signed_with_another_secret_is_invalid() {
         JwtTokenProvider other = new JwtTokenProvider(jwtProps("another-secret-key-that-is-at-least-32-bytes!!"));

@@ -492,6 +492,13 @@ String taskId = asyncExcel.submitImport(file, UserImportDto.class,
 
 `40100~40149` 是「凭证失效需登出」区间，前端据此清登录态并跳登录页。业务侧登录流程内的失败（如密码错误）必须落在 `40150+`，否则会被前端误判成登出。
 
+### 抛业务异常与 cause
+
+`BizException` 提供四个构造器：`(code)`、`(code, message)`、`(code, cause)`、`(code, message, cause)`。**包装底层异常（SDK、解析器、三方库）时务必传 cause**，否则线上只剩一个错误码，无从判断底层哪里出错。
+
+- 响应体的 `message` 只取异常自身的 message；`(code, cause)` 取错误码默认文案，**cause 的任何信息都不会透给调用方**。
+- 全局异常处理的日志策略：无 cause → `warn` 一行；有 cause 且为 `4xx` 语义码 → `warn` 一行并附 cause 的类名与 message，不打栈（如伪造 token 可被外部批量触发，打栈会刷屏）；有 cause 且为 `5xx` 语义码 → `error` 带完整栈。
+
 ### 码表
 
 | 码 | 含义 | 归属 |
