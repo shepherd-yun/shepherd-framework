@@ -6,7 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.shepherdyun.boot.web.code.CommonResultCode;
 import com.shepherdyun.boot.web.dto.PageQuery;
 import com.shepherdyun.boot.web.exception.BizException;
-import com.shepherdyun.boot.web.vo.PageResult;
+import com.shepherdyun.boot.web.vo.PageData;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -76,17 +76,17 @@ class MpPagesTest {
     }
 
     @Test
-    void to_result_maps_records_and_copies_paging_meta() {
+    void to_page_data_maps_records_and_copies_paging_meta() {
         Page<Integer> page = new Page<>(2, 10);
         page.setTotal(23);
         page.setRecords(List.of(11, 12, 13));
 
-        PageResult<String> result = MpPages.toResult((IPage<Integer>) page, i -> "n" + i);
+        PageData<String> data = MpPages.toPageData((IPage<Integer>) page, i -> "n" + i);
 
-        assertThat(result.getTotal()).isEqualTo(23);
-        assertThat(result.getPages()).isEqualTo(3);
-        assertThat(result.getPageNum()).isEqualTo(2);
-        assertThat(result.getPageSize()).isEqualTo(10);
-        assertThat(result.getRecords()).containsExactly("n11", "n12", "n13");
+        assertThat(data.getTotal()).isEqualTo(23);
+        assertThat(data.getPages()).isEqualTo(3);
+        assertThat(data.getPageNum()).isEqualTo(2);
+        assertThat(data.getPageSize()).isEqualTo(10);
+        assertThat(data.getRecords()).containsExactly("n11", "n12", "n13");
     }
 }

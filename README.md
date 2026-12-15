@@ -536,7 +536,7 @@ String taskId = asyncExcel.submitImport(file, UserImportDto.class,
 
 ```java
 @GetMapping
-public PageResult<UserVO> page(UserPageQuery query) {
+public PageData<UserVO> page(UserPageQuery query) {
     return userService.page(query);   // 响应仍是 {"code":0,"message":"ok","data":{...},"traceId":"..."}
 }
 ```

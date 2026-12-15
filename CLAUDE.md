@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 |---|---|
 | `shepherd-dependencies` | BOM，版本清单，甲方已有自家 parent 时 import |
 | `shepherd-parent` | 业务项目继承的父 pom：import 上面的 BOM + 构建约定（编译器/Lombok/MapStruct 注解处理器顺序、source jar、release profile、central 发布 profile） |
-| `shepherd-common` | 零外部依赖的契约类型（`Result`/`PageResult`/`BizException`/错误码基类/审计 SPI），Java/JVM 环境都能编译 |
+| `shepherd-common` | 零外部依赖的契约类型（`Result`/`PageData`/`BizException`/错误码基类/审计 SPI），Java/JVM 环境都能编译 |
 | `shepherd-common-mybatis` | 依赖 MyBatis-Plus 的公共类型（`BaseEntity`/`MpPages`/审计填充），从 `shepherd-common` 再细分出来是因为它需要 MyBatis-Plus 这个外部依赖 |
 | `shepherd-spring-boot-autoconfigure` | 全部 `@AutoConfiguration` 实现与需要 Spring 容器的业务代码（web/security/mybatis/storage/excel/serial-no/openapi/rate-limit），依赖全走 `optional=true`，由薄 starter 聚合传递 |
 | `shepherd-spring-boot-starter-web` | 薄 starter：Web 地基（含限流/防重，硬依赖 Redis） |

@@ -6,14 +6,14 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.shepherdyun.boot.web.code.CommonResultCode;
 import com.shepherdyun.boot.web.dto.PageQuery;
 import com.shepherdyun.boot.web.exception.BizException;
-import com.shepherdyun.boot.web.vo.PageResult;
+import com.shepherdyun.boot.web.vo.PageData;
 
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
 /**
- * PageQuery / PageResult 与 MyBatis-Plus 分页类型之间的桥接。
+ * PageQuery / PageData 与 MyBatis-Plus 分页类型之间的桥接。
  * 刻意放在 mybatis 包：让 web 包不依赖 optional 的 MyBatis-Plus。
  */
 public final class MpPages {
@@ -46,10 +46,10 @@ public final class MpPages {
         return page;
     }
 
-    /** IPage → PageResult。 */
-    public static <E, T> PageResult<T> toResult(IPage<E> page, Function<E, T> mapper) {
+    /** IPage → PageData。 */
+    public static <E, T> PageData<T> toPageData(IPage<E> page, Function<E, T> mapper) {
         List<T> records = page.getRecords().stream().map(mapper).toList();
-        return PageResult.of(page.getTotal(), page.getPages(), page.getCurrent(), page.getSize(), records);
+        return PageData.of(page.getTotal(), page.getPages(), page.getCurrent(), page.getSize(), records);
     }
 
     /**
