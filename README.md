@@ -1,10 +1,12 @@
 # shepherd-framework
 
+[![Maven Central](https://img.shields.io/maven-central/v/com.shepherdyun/shepherd-parent)](https://central.sonatype.com/namespace/com.shepherdyun)
+
 后端工程地基：统一响应契约与自动包装、全局异常、TraceId（含 @Async 透传）、CORS、访问日志、防重复提交与限流、MyBatis-Plus 审计填充、JWT 认证链、OpenAPI 自动配置、对象存储（S3 协议 + 阿里云 OSS 原生）、单号生成、Excel 导入导出。
 
 **基线要求：Spring Boot 4.2.x / Java 21。** 105 个类是对着 Spring Framework 7 / Jackson 3（`tools.jackson.*`）编译的，低于此基线不保证可用（见下文「方式 B」的版本风险说明）。
 
-多模块 Maven 工程，groupId 与基础包分别为 `com.shepherdyun` / `com.shepherdyun.boot`，版本统一为 `0.6.0`，发布在 [Maven Central](https://central.sonatype.com/namespace/com.shepherdyun)：
+多模块 Maven 工程，groupId 与基础包分别为 `com.shepherdyun` / `com.shepherdyun.boot`，所有制品版本号统一（当前最新版本见顶部徽章），发布在 [Maven Central](https://central.sonatype.com/namespace/com.shepherdyun)：
 
 | 制品 | 用途 |
 |---|---|
@@ -33,7 +35,7 @@
 <parent>
   <groupId>com.shepherdyun</groupId>
   <artifactId>shepherd-parent</artifactId>
-  <version>0.6.0</version>
+  <version>x.y.z</version> <!-- 填顶部徽章显示的版本；<parent> 的版本不能用属性，只能写字面量 -->
   <relativePath/>
 </parent>
 
@@ -58,12 +60,16 @@
 > **版本风险**：`shepherd-dependencies` **不** import `spring-boot-dependencies`。若甲方 parent 钉在 Spring Boot 3.x，甲方自己的 dependencyManagement 会把 starter 传递进来的 `spring-boot-starter-webmvc` 等强降到 3.x——**依赖解析不会报错，编译也可能通过，但运行期会炸 `NoClassDefFoundError` / `NoSuchMethodError`**（本框架是对着 Spring Framework 7 / Jackson 3 编译的）。方式 B 接入前务必确认甲方 parent 的 Spring Boot 基线就是 4.2.x。
 
 ```xml
+<properties>
+  <shepherd.version>x.y.z</shepherd.version> <!-- 填顶部徽章显示的版本 -->
+</properties>
+
 <dependencyManagement>
   <dependencies>
     <dependency>
       <groupId>com.shepherdyun</groupId>
       <artifactId>shepherd-dependencies</artifactId>
-      <version>0.6.0</version>
+      <version>${shepherd.version}</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -86,7 +92,7 @@
 </dependencies>
 ```
 
-两种方式下，`<dependencies>` 里都**不写任何第三方版本号**——按需要的能力挑选 starter（对象存储用 `shepherd-spring-boot-starter-oss`，Excel 用 `shepherd-spring-boot-starter-excel`），每个 starter 已经把自己需要的重型依赖（含 Redis、jjwt、MyBatis-Plus、AWS SDK、FastExcel 等）作为**非 optional 的普通依赖**传递给下游，版本由 BOM 统一钉住，下游 pom 里唯一出现的 `<version>` 就是自身的版本号与继承/import 的 `0.5.0`。
+两种方式下，`<dependencies>` 里都**不写任何第三方版本号**——按需要的能力挑选 starter（对象存储用 `shepherd-spring-boot-starter-oss`，Excel 用 `shepherd-spring-boot-starter-excel`），每个 starter 已经把自己需要的重型依赖（含 Redis、jjwt、MyBatis-Plus、AWS SDK、FastExcel 等）作为**非 optional 的普通依赖**传递给下游，版本由 BOM 统一钉住，下游 pom 里唯一出现的 `<version>` 就是自身的版本号与继承/import 的 shepherd 版本号。
 
 ## 配置项
 
@@ -658,10 +664,16 @@ Central 要求非 pom 打包的制品必须带 `-sources.jar` 与 `-javadoc.jar`
 打 `v*` tag 会触发 `.github/workflows/publish.yml` 跑单测并发布。需要先在仓库 Secrets 里配置 `CENTRAL_TOKEN_USERNAME`、`CENTRAL_TOKEN_PASSWORD`、`GPG_PRIVATE_KEY`（`gpg --armor --export-secret-keys <KEY_ID>` 的完整输出）、`GPG_PASSPHRASE`。
 
 ```bash
-mvn versions:set -DnewVersion=0.6.0 && mvn versions:commit
-git commit -am "chore(release): 版本号改为 0.6.0" && git tag v0.6.0 && git push --follow-tags
+V=x.y.z   # 填新版本号
+OLD=$(mvn -q help:evaluate -Dexpression=project.version -DforceStdout)   # 读出当前版本号
+mvn versions:set -DnewVersion=$V -DprocessAllModules=true
+grep -rnF "$OLD" --include=pom.xml . | grep -v target   # 应为空，确认无漏改
+mvn versions:commit                                      # 删除 *.versionsBackup
+git commit -am "chore(release): 版本号升级至 $V" && git tag v$V && git push --follow-tags
 ```
 
-`versions:set` 会连 `shepherd-parent` 里 import BOM 的字面量版本一起改；手改时这两处必须同动。
+一次升版共 11 个 pom、12 处版本号：root、`shepherd-dependencies`、`shepherd-parent` 各自的 `<version>`，`shepherd-parent` 里 import BOM 的字面量版本，以及 8 个子模块的 `<parent><version>`。
+
+**`-DprocessAllModules=true` 不能省。** `versions:set` 默认只改「坐标与当前项目相同」的项目，以及 `<parent>` 指向它的模块。而本仓库的三个顶层 pom 互不继承：root 只是 `<modules>` 聚合器（parent 是 `spring-boot-starter-parent`），子模块的 parent 是 `shepherd-parent`，`shepherd-dependencies` 没有 parent。不加这个参数，在根目录执行只会改 root 一个文件，其余模块全部 `SKIPPED`，构建照样显示 `BUILD SUCCESS`，很容易误以为改完了。加上后插件会处理 reactor 里所有模块，import BOM 那处字面量（`processDependencyManagement` 默认开启）也会一并更新；手改时这处必须与 `shepherd-parent` 自身的 `<version>` 同动。
 
 **Central 上的版本发布后不可删除、不可覆盖**。发错只能递增版本号，所以第一次走流程建议先发 `-RC1` 之类的预发布版本。用本机 Maven 配置的阿里云镜像时带上 `-P home`。

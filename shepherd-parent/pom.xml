@@ -63,8 +63,12 @@
                      （如 backend 的 0.0.1），导致 Maven 去找不存在的
                      com.shepherdyun:shepherd-dependencies:pom:0.0.1。
                      framework 自身的 reactor 里所有模块同版本，会掩盖这个 bug。
-                     升版本时这里和上面的 <version> 要一起改：用 mvn versions:set -DnewVersion=...
-                     升版本，其 processDependencyManagement 默认为 true，会连这处一起改；
+
+                     升版本时这里和上面的 <version> 要一起改。在仓库根目录执行
+                       mvn versions:set -DnewVersion=... -DprocessAllModules=true
+                     即可连这处一起改（processDependencyManagement 默认为 true）。
+                     -DprocessAllModules=true 不能省：本模块的 parent 是 spring-boot-starter-parent
+                     而不是 root 聚合 pom，不加时插件只改 root 自己，本模块会被 SKIPPED。
                      手改 <version> 时两处必须同动，不能只改一处。 -->
                 <version>0.7.0</version>
                 <type>pom</type>
