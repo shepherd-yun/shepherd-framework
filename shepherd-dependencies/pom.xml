@@ -59,11 +59,6 @@
             </dependency>
             <dependency>
                 <groupId>com.shepherdyun</groupId>
-                <artifactId>shepherd-common-mybatis</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.shepherdyun</groupId>
                 <artifactId>shepherd-spring-boot-autoconfigure</artifactId>
                 <version>${project.version}</version>
             </dependency>

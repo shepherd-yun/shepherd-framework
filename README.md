@@ -17,7 +17,7 @@
 | `shepherd-spring-boot-starter-security` | JWT 认证链（硬依赖 Redis） |
 | `shepherd-spring-boot-starter-oss` | 对象存储（S3 兼容；阿里云原生 SDK 需额外声明一行） |
 | `shepherd-spring-boot-starter-excel` | Excel 导入导出 |
-| `shepherd-common` / `shepherd-common-mybatis` | 契约与公共类型，通常由 starter 传递带入，不需显式声明；**例外**：甲方用自己的 web 层、完全不接 autoconfigure，但仍想复用 `Result`/`ErrorCode`/`BizException` 这套前后端契约时，单独显式声明 `shepherd-common` |
+| `shepherd-common` | 契约与公共类型，通常由 starter 传递带入，不需显式声明；**例外**：甲方用自己的 web 层、完全不接 autoconfigure，但仍想复用 `Result`/`ErrorCode`/`BizException` 这套前后端契约时，单独显式声明 `shepherd-common` |
 | `shepherd-spring-boot-autoconfigure` | 自动装配实现，由 starter 带入，不直接引用 |
 
 不含用户体系（登录/角色/租户等业务模型留在使用方项目里）；引入后写几行 `shepherd.*` 配置即具备基础能力，直接开发业务逻辑。
@@ -25,6 +25,8 @@
 ## 使用方式
 
 > **从 0.4.x 升级**：0.5.0 起 groupId 由 `com.shepherd` 改为 `com.shepherdyun`，Java 包由 `com.shepherd.boot` 改为 `com.shepherdyun.boot`。下游需要同时改 pom 坐标与 import（`com.shepherd.boot.` 全局替换为 `com.shepherdyun.boot.` 即可），并删掉原先为 GitHub Packages 声明的 `<repository>` 与 settings.xml 里的 `github` server。0.4.x 及更早版本仍留在 GitHub Packages，不会迁到 Central。另外，`shepherd-parent` 不再声明 `distributionManagement`：以前继承它的业务项目会顺带拿到一个指向本框架 GitHub Packages 的发布地址，现在业务项目要 `mvn deploy` 需自行声明。
+
+> **从 0.7.0 及更早版本升级**：`shepherd-common-mybatis` 已并入 `shepherd-spring-boot-autoconfigure`，包名不变。使用 `shepherd-spring-boot-starter-mybatis` 的项目无需改动；直接声明过该制品的，改为引用这个 starter。
 
 制品在 Maven Central，**不需要声明仓库、不需要任何凭证**；国内的阿里云等公共镜像也会同步 Central。
 然后二选一：
@@ -630,15 +632,15 @@ shepherd:
 
 ## 开发与发布
 
-本仓库是 root 聚合 pom + 10 个子模块的多模块工程，以下命令均在仓库根目录执行，覆盖全部模块：
+本仓库是 root 聚合 pom + 9 个子模块的多模块工程，以下命令均在仓库根目录执行，覆盖全部模块：
 
 ```bash
 mvn test                     # 全量单测，验收门槛
-mvn -DskipTests install      # 装进本地仓库 11 个制品（10 子模块 + root 聚合 pom），供本机下游项目联调
+mvn -DskipTests install      # 装进本地仓库 10 个制品（9 子模块 + root 聚合 pom），供本机下游项目联调
 mvn deploy -P central        # 签名并发布到 Maven Central（附带 sources + javadoc jar）
 ```
 
-`central` profile 在 root 聚合 pom、`shepherd-dependencies`、`shepherd-parent` 里**各有一份**：三者继承链互不相通，而 `central-publishing-maven-plugin` 要求 reactor 里每个模块的 deploy 都由它接管，漏一处那个模块就会回落到 `maven-deploy-plugin` 并因没有 `distributionManagement` 失败。插件会把 11 个制品打成一个 bundle 一次性上传，`autoPublish=true` + `waitUntil=published`，命令返回成功即已发布。
+`central` profile 在 root 聚合 pom、`shepherd-dependencies`、`shepherd-parent` 里**各有一份**：三者继承链互不相通，而 `central-publishing-maven-plugin` 要求 reactor 里每个模块的 deploy 都由它接管，漏一处那个模块就会回落到 `maven-deploy-plugin` 并因没有 `distributionManagement` 失败。插件会把 10 个制品打成一个 bundle 一次性上传，`autoPublish=true` + `waitUntil=published`，命令返回成功即已发布。
 
 Central 要求非 pom 打包的制品必须带 `-sources.jar` 与 `-javadoc.jar`。5 个薄 starter 没有源码，source/javadoc 插件不会产出 jar，因此它们把 `shepherd.empty-docs-jar.phase` 置为 `package`，由 `shepherd-parent` 的 `central` profile 补两个空 jar（Spring Boot 官方薄 starter 同此）。
 
@@ -672,7 +674,7 @@ mvn versions:commit                                      # 删除 *.versionsBack
 git commit -am "chore(release): 版本号升级至 $V" && git tag v$V && git push --follow-tags
 ```
 
-一次升版共 11 个 pom、12 处版本号：root、`shepherd-dependencies`、`shepherd-parent` 各自的 `<version>`，`shepherd-parent` 里 import BOM 的字面量版本，以及 8 个子模块的 `<parent><version>`。
+一次升版共 10 个 pom、11 处版本号：root、`shepherd-dependencies`、`shepherd-parent` 各自的 `<version>`，`shepherd-parent` 里 import BOM 的字面量版本，以及 7 个子模块的 `<parent><version>`。
 
 **`-DprocessAllModules=true` 不能省。** `versions:set` 默认只改「坐标与当前项目相同」的项目，以及 `<parent>` 指向它的模块。而本仓库的三个顶层 pom 互不继承：root 只是 `<modules>` 聚合器（parent 是 `spring-boot-starter-parent`），子模块的 parent 是 `shepherd-parent`，`shepherd-dependencies` 没有 parent。不加这个参数，在根目录执行只会改 root 一个文件，其余模块全部 `SKIPPED`，构建照样显示 `BUILD SUCCESS`，很容易误以为改完了。加上后插件会处理 reactor 里所有模块，import BOM 那处字面量（`processDependencyManagement` 默认开启）也会一并更新；手改时这处必须与 `shepherd-parent` 自身的 `<version>` 同动。
 

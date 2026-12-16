@@ -4,14 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目性质
 
-多模块 Maven 工程（root 聚合 pom + 10 个子模块），基础包 `com.shepherdyun.boot`，**没有可运行的应用**——没有 `@SpringBootApplication`、没有 `application.yaml`，一切验证都靠单测。11 个制品（10 子模块 + root 聚合 pom）以 groupId `com.shepherdyun` 发布到 Maven Central 供下游业务项目引用（0.4.x 及以前是 `com.shepherd`，在 GitHub Packages）。
+多模块 Maven 工程（root 聚合 pom + 9 个子模块），基础包 `com.shepherdyun.boot`，**没有可运行的应用**——没有 `@SpringBootApplication`、没有 `application.yaml`，一切验证都靠单测。10 个制品（9 子模块 + root 聚合 pom）以 groupId `com.shepherdyun` 发布到 Maven Central 供下游业务项目引用（0.4.x 及以前是 `com.shepherd`，在 GitHub Packages）。
 
 | 子模块 | 职责 |
 |---|---|
 | `shepherd-dependencies` | BOM，版本清单，甲方已有自家 parent 时 import |
 | `shepherd-parent` | 业务项目继承的父 pom：import 上面的 BOM + 构建约定（编译器/Lombok/MapStruct 注解处理器顺序、source jar、release profile、central 发布 profile） |
 | `shepherd-common` | 零外部依赖的契约类型（`Result`/`PageData`/`BizException`/错误码基类/审计 SPI），Java/JVM 环境都能编译 |
-| `shepherd-common-mybatis` | 依赖 MyBatis-Plus 的公共类型（`BaseEntity`/`MpPages`/审计填充），从 `shepherd-common` 再细分出来是因为它需要 MyBatis-Plus 这个外部依赖 |
 | `shepherd-spring-boot-autoconfigure` | 全部 `@AutoConfiguration` 实现与需要 Spring 容器的业务代码（web/security/mybatis/storage/excel/serial-no/openapi/rate-limit），依赖全走 `optional=true`，由薄 starter 聚合传递 |
 | `shepherd-spring-boot-starter-web` | 薄 starter：Web 地基（含限流/防重，硬依赖 Redis） |
 | `shepherd-spring-boot-starter-mybatis` | 薄 starter：MyBatis-Plus 地基 |
@@ -29,7 +28,7 @@ mvn -P home test -Dtest=ExcelImporterTest # 单个测试类
 mvn -P home test -Dtest='ExcelImporterTest#reads_rows_in_batches_and_reports_success'  # 单个方法
 mvn -P home -DskipTests install           # 装进本地仓库，供本机下游项目联调
 mvn -P home,central deploy                # 签名并发布到 Maven Central（附 sources + javadoc jar）
-mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:commit  # 升版本（11 个 pom、12 处）
+mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:commit  # 升版本（10 个 pom、11 处）
 ```
 
 - `-P home` 是本机 `~/.m2/settings.xml` 里的阿里云公共镜像 profile；不在家庭网络或 CI 上省略它（CI 跑的是 `mvn -B verify`）。
@@ -51,12 +50,14 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 
 两处 `commons-logging` 排除（`aliyun-sdk-oss`、`apache-client`）是**版本收敛**而非类冲突，pom 里有注释说明，不要删。
 
-**新类放 `shepherd-common` 还是 `shepherd-spring-boot-autoconfigure`**，按这两条准入规则判断，两条都满足才进 `common`（`common-mybatis` 同理，只是多容忍 MyBatis-Plus 这一个外部依赖）：
+**新类放 `shepherd-common` 还是 `shepherd-spring-boot-autoconfigure`**，按这两条准入规则判断，两条都满足才进 `common`：
 
 1. **零外部依赖**（或运行环境本身就有：JDK、JSpecify）——一旦引入 Spring/Redis/AWS SDK 等任何三方库，说明它是「能力实现」而非「契约类型」，留 autoconfigure。
 2. **属于响应契约、错误码或审计 SPI 这条主线**——即下游业务代码会直接 `import` 来写自己的 controller/service 返回值、异常处理、审计扩展点的类型，而不是只在 Starter 内部装配时才用到的实现细节。
 
 反过来，**「能力类型」——需要 Spring 容器装配、依赖某个具体三方 SDK、或只服务于某个 `@AutoConfiguration` 内部逻辑的类——留在 `shepherd-spring-boot-autoconfigure`**，不因为「感觉是公共的」就下沉到 common。判断标准是「下游业务代码会不会直接引用这个类型来写业务逻辑」，不是「这个类有没有被多处用到」。
+
+`BaseEntity` / `MpPages` 虽会被下游直接 import，但依赖 MyBatis-Plus，不满足第 1 条，所以也在 autoconfigure（曾单独拆成 `shepherd-common-mybatis`，因没有「只要实体基类、不要 autoconfigure」的使用方而并回）。
 
 ## 自动配置架构
 
@@ -106,7 +107,7 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 
 ## 新增一项能力时的清单
 
-0. **先判断新类放 `shepherd-common`（或 `shepherd-common-mybatis`）还是 `shepherd-spring-boot-autoconfigure`**——按上面「依赖策略」的两条准入规则；大多数新能力的实现类会落在 autoconfigure，只有真正的契约类型（下游会直接 import 的 DTO/异常/SPI）才下沉到 common。
+0. **先判断新类放 `shepherd-common` 还是 `shepherd-spring-boot-autoconfigure`**——按上面「依赖策略」的两条准入规则；大多数新能力的实现类会落在 autoconfigure，只有真正的契约类型（下游会直接 import 的 DTO/异常/SPI）才下沉到 common。
 1. 在 `com.shepherdyun.boot.<能力>` 下建包。
 2. 重依赖加进 `shepherd-spring-boot-autoconfigure` 的 pom 并标 `optional=true`，版本收进 `shepherd-dependencies` 的 `dependencyManagement`。
 3. 写 `Shepherd<能力>AutoConfiguration`，每个 Bean 挂 `@ConditionalOnMissingBean`，按上面三种处置选一种应对缺依赖。
