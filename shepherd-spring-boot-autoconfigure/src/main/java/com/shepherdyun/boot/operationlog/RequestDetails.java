@@ -2,12 +2,14 @@ package com.shepherdyun.boot.operationlog;
 
 import com.shepherdyun.boot.web.ClientIps;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /** 当前请求的信息，非 Web 调用时各项为 null。 */
+@Slf4j
 record RequestDetails(@Nullable String clientIp, @Nullable String method, @Nullable String uri) {
 
     private static final RequestDetails NONE = new RequestDetails(null, null, null);
@@ -16,8 +18,14 @@ record RequestDetails(@Nullable String clientIp, @Nullable String method, @Nulla
             isPresent("jakarta.servlet.http.HttpServletRequest")
                     && isPresent("org.springframework.web.context.request.ServletRequestAttributes");
 
+    /** 请求上下文被带进异步线程时，请求对象可能已被容器回收，读它会抛异常；不能因此不执行业务方法。 */
     static RequestDetails current() {
-        return SERVLET_PRESENT ? ServletReader.read() : NONE;
+        try {
+            return SERVLET_PRESENT ? ServletReader.read() : NONE;
+        } catch (RuntimeException e) {
+            log.warn("操作日志读取请求信息失败", e);
+            return NONE;
+        }
     }
 
     private static boolean isPresent(String className) {

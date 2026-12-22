@@ -27,8 +27,9 @@ import java.util.Deque;
 /**
  * 两层切面共用的逻辑：维护正在执行的调用、组装日志、写入。
  *
- * <p>依赖一律用 {@link ObjectProvider} 在调用时才取。切面在容器启动早期就被创建，若直接注入，
- * recorder 及其依赖的 Mapper、Service 会被连带提前创建，错过代理，事务等能力随之静默失效。
+ * <p>依赖一律用 {@link ObjectProvider} 在调用时才取：没有 recorder 时切面仍能创建，
+ * 由 {@link OperationLogStartupValidator} 给出可操作的报错；recorder 又常依赖被切面拦截的业务 Bean，
+ * 延迟获取可避免循环依赖与连带的提前创建。
  */
 @Slf4j
 public class OperationLogSupport {
@@ -40,6 +41,7 @@ public class OperationLogSupport {
 
     /** 用栈：带注解的方法可能互相调用。 */
     private final ThreadLocal<Deque<Call>> calls = new ThreadLocal<>();
+    private final ThreadLocal<Boolean> writing = new ThreadLocal<>();
 
     public OperationLogSupport(ObjectProvider<OperationLogRecorder> recorder,
                                ObjectProvider<AuditorProvider> auditorProvider,
@@ -57,7 +59,7 @@ public class OperationLogSupport {
         if (annotation == null) {
             throw new IllegalStateException(method + " 上找不到 @OperationLog");
         }
-        Call call = new Call(annotation, method, pjp.getArgs(), currentOperator(),
+        Call call = new Call(annotation, pjp.getTarget(), method, pjp.getArgs(), currentOperator(),
                 RequestDetails.current(), MDC.get("traceId"));
         Deque<Call> stack = calls.get();
         if (stack == null) {
@@ -82,9 +84,19 @@ public class OperationLogSupport {
         return stack == null ? null : stack.peek();
     }
 
+    /** recorder 正在执行。期间调用到的带注解方法不再产生日志，否则会无限递归。 */
+    boolean isWriting() {
+        return writing.get() != null;
+    }
+
+    /** 入参校验没通过、方法体没执行：与其他「进入方法前就被拒绝」的请求一样，不产生日志。 */
+    boolean isArgumentRejection(Call call, Throwable error) {
+        return ArgumentRejections.matches(error, call.target, call.method, call.args);
+    }
+
     /** 在当前事务里写成功日志。异常不拦截，让业务一并回滚。 */
     void recordInCurrentTransaction(Call call, @Nullable Object result) {
-        recorder.getObject().record(successRecord(call, result));
+        write(successRecord(call, result));
         call.recorded = true;
     }
 
@@ -100,20 +112,29 @@ public class OperationLogSupport {
 
     /**
      * 用新事务写，不受业务事务已回滚或只读的影响。此时业务结果已定，写失败只能打日志留底，
-     * 不能再抛出去盖掉业务自己的返回值或异常。
+     * 不能再抛出去盖掉业务自己的返回值或异常——包括驱动类缺失之类的 Error，所以捕获 Throwable。
      */
     private void writeIndependently(OperationLogRecord record) {
         try {
             PlatformTransactionManager tm = transactionManager.getIfUnique();
             if (tm == null) {
-                recorder.getObject().record(record);
+                write(record);
                 return;
             }
             TransactionTemplate template = new TransactionTemplate(tm);
             template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-            template.executeWithoutResult(status -> recorder.getObject().record(record));
-        } catch (Exception e) {
+            template.executeWithoutResult(status -> write(record));
+        } catch (Throwable e) {
             log.error("操作日志写入失败，内容：{}", record, e);
+        }
+    }
+
+    private void write(OperationLogRecord record) {
+        writing.set(Boolean.TRUE);
+        try {
+            recorder.getObject().record(record);
+        } finally {
+            writing.remove();
         }
     }
 
@@ -164,6 +185,7 @@ public class OperationLogSupport {
     /** 一次带注解的方法调用。请求与 traceId 在进入时就取好，避免执行过程中上下文被清掉。 */
     static final class Call {
         private final OperationLog annotation;
+        private final @Nullable Object target;
         private final Method method;
         private final @Nullable Object[] args;
         private final @Nullable Long operatorId;
@@ -174,9 +196,10 @@ public class OperationLogSupport {
         private final OperationLogContext.Scope scope = OperationLogContext.open();
         private boolean recorded;
 
-        private Call(OperationLog annotation, Method method, @Nullable Object[] args, @Nullable Long operatorId,
-                     RequestDetails request, @Nullable String traceId) {
+        private Call(OperationLog annotation, @Nullable Object target, Method method, @Nullable Object[] args,
+                     @Nullable Long operatorId, RequestDetails request, @Nullable String traceId) {
             this.annotation = annotation;
+            this.target = target;
             this.method = method;
             this.args = args;
             this.operatorId = operatorId;

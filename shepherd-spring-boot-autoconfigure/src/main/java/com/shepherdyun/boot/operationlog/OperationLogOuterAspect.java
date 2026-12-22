@@ -22,13 +22,18 @@ public class OperationLogOuterAspect {
 
     @Around("@annotation(com.shepherdyun.boot.audit.OperationLog)")
     public Object around(ProceedingJoinPoint pjp) throws Throwable {
+        if (support.isWriting()) {
+            return pjp.proceed();
+        }
         OperationLogSupport.Call call = support.begin(pjp);
         try {
             Object result;
             try {
                 result = pjp.proceed();
             } catch (Throwable ex) {
-                support.recordFailure(call, ex);
+                if (!support.isArgumentRejection(call, ex)) {
+                    support.recordFailure(call, ex);
+                }
                 throw ex;
             }
             // 没有事务、只读事务，或下游改了事务切面的顺序导致内层看不到事务时，在这里补上

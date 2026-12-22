@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 class OperationLogContextTest {
 
@@ -56,6 +57,16 @@ class OperationLogContextTest {
         assertThat(first.changes()).containsExactly(A);
         try (var second = OperationLogContext.open()) {
             assertThat(second.changes()).isEmpty();
+        }
+    }
+
+    /** 在提交处就报错，好过等到组装日志时才 NPE，那时会盖掉业务自己的异常。 */
+    @Test
+    void null_change_is_rejected_where_it_is_submitted() {
+        try (var scope = OperationLogContext.open()) {
+            assertThatNullPointerException()
+                    .isThrownBy(() -> OperationLogContext.changes(java.util.Collections.singletonList(null)));
+            assertThat(scope.changes()).isEmpty();
         }
     }
 }

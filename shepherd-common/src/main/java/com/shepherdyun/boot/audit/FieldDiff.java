@@ -140,11 +140,12 @@ public final class FieldDiff<T> {
                             Function<Object, String> formatter) {
     }
 
-    /** rawText 是取值那一刻的字符串形式，只用来发现可变对象被原地修改。 */
+    /** rawText 是取值那一刻的字符串形式。raw 是引用，集合等可变对象被原地修改后只有它还留着旧值。 */
     private record Value(@Nullable Object raw, @Nullable String rawText, @Nullable String text) {
 
         boolean sameAs(Value other) {
-            if (raw != null && raw == other.raw) {
+            // 本侧已被原地修改：raw 不再是旧值，不管另一侧是同一实例还是重新查出来的，都只能比文本
+            if (raw != null && !Objects.equals(rawText, raw.toString())) {
                 return Objects.equals(rawText, other.rawText);
             }
             // equals 会把 1.0 与 1.00 判为不同，而数据库读回的精度常与入参不一致

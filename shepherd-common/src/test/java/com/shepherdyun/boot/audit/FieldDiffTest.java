@@ -117,4 +117,19 @@ class FieldDiffTest {
                         .build())
                 .withMessageContaining("status");
     }
+
+    /** 「原地改 → updateById → 重新 selectById」是常见写法：更新会清空一级缓存，拿到的是内容相同的新实例。 */
+    @Test
+    void collection_mutated_in_place_then_reloaded_is_detected() {
+        FieldDiff<Order> diff = FieldDiff.<Order>builder().field("tags", "标签", o -> o.tags).build();
+        Order order = new Order(1, null, null, null);
+        order.tags.add("a");
+        var before = diff.snapshot(order);
+        order.tags.add("b");
+        Order reloaded = new Order(1, null, null, null);
+        reloaded.tags.addAll(List.of("a", "b"));
+
+        assertThat(before.compareTo(reloaded))
+                .containsExactly(new FieldChange("tags", "标签", "[a]", "[a, b]"));
+    }
 }

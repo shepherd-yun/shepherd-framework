@@ -23,7 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 常用命令
 
 ```bash
-mvn -P home test                          # 全量单测（当前 338 个），唯一验收门槛
+mvn -P home test                          # 全量单测（当前 345 个），唯一验收门槛
 mvn -P home test -Dtest=ExcelImporterTest # 单个测试类
 mvn -P home test -Dtest='ExcelImporterTest#reads_rows_in_batches_and_reports_success'  # 单个方法
 mvn -P home -DskipTests install           # 装进本地仓库，供本机下游项目联调
@@ -88,7 +88,7 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 三个特别注意点：
 
 - `MdcTaskDecorator` 必须标 `@ConditionalOnMissingBean(TaskDecorator.class)`（按类型而非按方法）：Boot 用 `ObjectProvider` 取唯一 `TaskDecorator`，容器里存在两个会被**静默跳过**，traceId 透传双双失效且无任何报错。
-- 操作日志的两层切面靠 `@Order` 与事务 advisor 的相对位置工作（外层在事务外、内层在事务内），改动任何切面的顺序都要跑 `OperationLogTransactionTest`。切面的依赖必须经 `ObjectProvider` 延迟获取，直接注入会让 recorder 与 Mapper 提前创建、错过代理。
+- 操作日志的两层切面靠 `@Order` 与事务 advisor 的相对位置工作（外层在事务外、内层在事务内），改动任何切面的顺序都要跑 `OperationLogTransactionTest`。切面的依赖经 `ObjectProvider` 延迟获取，避免与业务 Bean 循环依赖，也让缺 recorder 时由启动检查给出报错。
 - 嵌套 `@Configuration` 类在配置解析阶段先于外层类自身的 `@Bean` 方法被处理，所以「嵌套类提供真实 Bean + 外层类提供 fail-fast 兜底 Bean」这个组合是成立的（`ShepherdStorageAutoConfigurationTest` 已用 `ApplicationContextRunner` 钉死）。
 
 ## 响应契约与错误码

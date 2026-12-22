@@ -328,7 +328,7 @@ public void update(OrderUpdateRequest req) {
 - **新增**：`DIFF.snapshot(null).compareTo(order)`，`bizId` 用 `#result` 取返回值；**删除**：`before.compareTo(null)`。
 - `compareTo` 要传完整对象。只填了部分字段的更新对象，没填的字段会被当成「改成了空」。
 - `bizId` 是 SpEL，参数名依赖编译参数 `-parameters`（继承 `shepherd-parent` 即已开启），否则用 `#p0`。语法错误在启动时报出；运行时求值失败只打 WARN，`bizId` 记为 null。
-- 注解要标在**实现类**的 public 方法上，标在接口方法上不生效；同类内部自调用也不生效。批量操作请逐条调用另一个 Bean 上带注解的方法。
+- 注解要标在**实现类**的 public 方法上，标在接口方法或 `final` 方法上不生效；同类内部自调用也不生效。这几种情况都没有报错。批量操作请逐条调用另一个 Bean 上带注解的方法。
 
 ### 保存日志
 
@@ -361,6 +361,32 @@ public class DbOperationLogRecorder implements OperationLogRecorder {
     }
 }
 ```
+
+建表参考（PostgreSQL，按项目需要增减，Starter 不会自动建表）：
+
+```sql
+CREATE TABLE sys_operation_log (
+    id             BIGINT PRIMARY KEY,
+    module         VARCHAR(64)  NOT NULL,
+    action         VARCHAR(64)  NOT NULL,
+    biz_id         VARCHAR(128),
+    operator_id    BIGINT,
+    occurred_at    TIMESTAMPTZ  NOT NULL,
+    duration_ms    BIGINT       NOT NULL,
+    success        BOOLEAN      NOT NULL,
+    error_message  VARCHAR(1000),
+    client_ip      VARCHAR(64),
+    request_method VARCHAR(16),
+    request_uri    VARCHAR(1000),
+    trace_id       VARCHAR(128),
+    changes        TEXT         NOT NULL
+);
+CREATE INDEX idx_operation_log_biz ON sys_operation_log (module, biz_id, occurred_at);
+CREATE INDEX idx_operation_log_operator ON sys_operation_log (operator_id, occurred_at);
+```
+
+实体的 `occurredAt` 类型用 `Instant`。成功日志与业务同一事务，字段超长会让业务回滚，列宽要留足或在 recorder 里截断。
+recorder 执行期间调用到的 `@OperationLog` 方法不再产生日志，避免无限递归。
 
 操作人 id 来自 `AuditorProvider`。要冗余操作人姓名，可在 recorder 里从 `SecurityContextHolder` 取，它与业务方法在同一线程执行。
 失败原因只有业务异常（`BizException`）记文案，其他异常只记类名，避免 SQL 等内部信息入库，细节凭 `traceId` 查日志。
@@ -760,7 +786,7 @@ shepherd:
 - **限流与防重先于事务和操作日志执行**：被 `@RateLimit` / `@RepeatSubmit` 拒绝的请求不会开启事务，也不产生操作日志，否则刷接口会变成刷库。参数校验失败、无权限等在进入方法前就被拒绝的请求同样不产生操作日志。
 - **操作日志不自动拦截 SQL，字段变更由业务代码显式提交**：自动拦截要解析 SQL，解析失败就会漏记，还会给每次更新加一次查询；MyBatis-Plus 自带的 `DataChangeRecorderInnerInterceptor` 也已废弃。绕过应用直接改库的操作记录不到，这类合规要求应使用数据库触发器或 binlog 订阅。
 - **操作日志默认同步写入**：异步写入在进程崩溃时会丢日志，出现改了数据却查不到操作人。要走 MQ 可在自己的 `OperationLogRecorder` 里做，并自行承担丢失风险。
-- **操作日志的失败记录使用 `REQUIRES_NEW`**：带注解的方法在外层事务里失败时，会临时多占一个数据库连接，连接池不要配得过小。
+- **操作日志的失败记录使用 `REQUIRES_NEW`**：带注解的方法在外层事务里失败时，会临时多占一个数据库连接，连接池不要配得过小。容器里有多个事务管理器且没有 `@Primary` 时，Starter 无法判断用哪个，会改为直接写入，此时失败日志会随外层事务一起回滚，请给日志表所在的那个标上 `@Primary`。
 - **`@OperationLog` 需要 AOP 与 spring-tx 在 classpath 上**（`starter-web` 两者都带），缺任一则静默不装配，注解写了不生效。
 - 明确不做：分片上传（由预签名直传绕过）、桶管理、图片处理（厂商特有能力，进 SPI 会撑爆接口）；Starter 不提供上传 REST 接口——鉴权、限流、落库需求各项目不同，那是业务方的事。
 

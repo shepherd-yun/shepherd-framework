@@ -23,9 +23,11 @@ public final class OperationLogContext {
      * 这样单测与定时任务可以绕过切面调用业务方法。
      */
     public static void changes(List<FieldChange> changes) {
+        // copyOf 顺带拒绝 null 元素：在提交处就报错，不要拖到组装日志时
+        List<FieldChange> added = List.copyOf(changes);
         Deque<Scope> scopes = SCOPES.get();
         if (scopes != null) {
-            scopes.element().changes.addAll(changes);
+            scopes.element().changes.addAll(added);
         }
     }
 

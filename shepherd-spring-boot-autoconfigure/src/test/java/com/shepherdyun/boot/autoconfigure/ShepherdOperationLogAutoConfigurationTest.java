@@ -154,7 +154,7 @@ class ShepherdOperationLogAutoConfigurationTest {
         });
     }
 
-    /** 切面若直接注入 recorder，会把它提前到代理机制就绪之前创建，@Transactional 静默失效。 */
+    /** 切面引用了 recorder，不能因此让它错过代理、@Transactional 静默失效。 */
     @Test
     void recorder_is_still_eligible_for_proxying() {
         runner.withBean(AnnotatedService.class)

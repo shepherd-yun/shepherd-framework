@@ -26,7 +26,8 @@ public class OperationLogInnerAspect {
     @Around("@annotation(com.shepherdyun.boot.audit.OperationLog)")
     public Object around(ProceedingJoinPoint pjp) throws Throwable {
         Object result = pjp.proceed();
-        OperationLogSupport.Call call = support.current();
+        // 正在写日志时，栈顶是触发写入的那次业务调用，不是本次调用
+        OperationLogSupport.Call call = support.isWriting() ? null : support.current();
         if (call != null
                 && TransactionSynchronizationManager.isActualTransactionActive()
                 && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
