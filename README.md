@@ -406,6 +406,8 @@ ExcelPages.byCursor(last -> mapper.selectList(Wrappers.<Order>lambdaQuery()
 根本不进入 `ResponseBodyAdvice`——因此**不需要**标 `@NoResultWrap`。
 该隐式行为由 `ExcelResponsesWrapBypassTest` 钉死，advice 日后改动会立刻变红。
 
+取数中途抛异常时整份放弃，返回 `50006` 错误，不会把只写了一半的 xlsx 发给用户。
+
 ### 导入模板（运行时下拉）
 
 ```java
@@ -442,7 +444,8 @@ ExcelImportResult<UserImportDto> r =
 逐行流程：Fesod 解析成 DTO → jakarta validation 校验 → 通过的进批次缓冲，
 满 `batch-size` 触发一次 `Consumer<List<T>>`；不通过的记 `ExcelRowError(rowNum, column, message)`，
 **不进批次**。`rowNum` 是 1-based 的 Excel 行号（表头第 1 行，首条数据第 2 行），
-直接对应用户在 Excel 里看到的行号。
+直接对应用户在 Excel 里看到的行号；空行会被跳过，但仍计入行号，多行表头同理。
+例外是 CSV：什么都没有的空行在解析时就被丢弃，不计入行号，其后的行号会相应偏小。
 
 **先整份检查，再入库。** 文件会被解析两遍：第一遍只检查表头、行数上限和单元格类型，任何一项不过就整份拒绝，
 一行都不会进回调；第二遍才分批回调。批次是边读边提交的，若读到超限那一行才报错，前面的批次已经入库，

@@ -56,8 +56,8 @@ class BatchReadListener<T> implements ReadListener<T> {
                     "导入行数超出上限 " + maxRows + "，请拆分文件后重试");
         }
         total++;
-        // 表头占第 1 行，第 n 条数据是第 n+1 行
-        accept(data, (int) total + 1);
+        // 取真实行号而不是按 total 推算：Fesod 跳过空行时不回调，表头也可能不止一行
+        accept(data, context.readRowHolder().getRowIndex() + 1);
         if (total % batchSize == 0) {
             progress.accept(total);
         }

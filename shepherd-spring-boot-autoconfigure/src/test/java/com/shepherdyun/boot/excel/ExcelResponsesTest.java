@@ -129,4 +129,28 @@ class ExcelResponsesTest {
         assertThat(regions[0].getFirstRow()).isEqualTo(1);
         assertThat(regions[0].getLastRow()).isEqualTo(ExcelTemplateOptions.DEFAULT_ROWS);
     }
+
+    /**
+     * 已经写过几页再失败时，不能把写了一半的工作簿发出去：那是一份能正常打开的 xlsx，
+     * 用户看不出缺了数据；而且一旦发出去响应就已提交，错误也回落不成 JSON。
+     */
+    @Test
+    void a_failure_after_some_pages_never_sends_a_truncated_workbook() {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        List<Row> page = java.util.stream.IntStream.range(0, 1000)
+                .mapToObj(i -> new Row(java.util.UUID.randomUUID().toString(), "部门" + i)).toList();
+
+        assertThatThrownBy(() -> ExcelResponses.writeStream(response, "订单.xlsx", Row.class, pageNo -> {
+            if (pageNo == 3) {
+                throw new IllegalStateException("查库炸了");
+            }
+            return page;
+        }))
+                .hasFieldOrPropertyWithValue("errorCode", ExcelErrorCode.WRITE_FAILED)
+                .hasRootCauseMessage("查库炸了");
+
+        assertThat(response.isCommitted()).isFalse();
+        assertThat(response.getContentAsByteArray()).isEmpty();
+        assertThat(response.getContentType()).isNull();
+    }
 }

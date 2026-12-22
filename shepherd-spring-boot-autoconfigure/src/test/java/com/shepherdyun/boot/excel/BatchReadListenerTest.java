@@ -1,5 +1,7 @@
 package com.shepherdyun.boot.excel;
 
+import org.apache.fesod.sheet.context.AnalysisContext;
+import org.apache.fesod.sheet.read.metadata.holder.ReadRowHolder;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -7,11 +9,13 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class BatchReadListenerTest {
 
-    /** 传 null 的 AnalysisContext：本类的逻辑不读 context，构造真实 context 只会增加噪音。 */
-    private static final org.apache.fesod.sheet.context.AnalysisContext NO_CONTEXT = null;
+    /** 收尾阶段不读 context，传 null 即可。 */
+    private static final AnalysisContext NO_CONTEXT = null;
 
     private static final java.util.function.LongConsumer NO_PROGRESS = processed -> { };
 
@@ -21,11 +25,11 @@ class BatchReadListenerTest {
         BatchReadListener<String> listener =
                 new BatchReadListener<>(batch -> batches.add(List.copyOf(batch)), null, 2, 100, NO_PROGRESS);
 
-        listener.invoke("a", NO_CONTEXT);
-        listener.invoke("b", NO_CONTEXT);
+        listener.invoke("a", row(2));
+        listener.invoke("b", row(3));
         assertThat(batches).as("满 2 条即冲刷").hasSize(1);
 
-        listener.invoke("c", NO_CONTEXT);
+        listener.invoke("c", row(4));
         listener.doAfterAllAnalysed(NO_CONTEXT);
 
         assertThat(batches).containsExactly(List.of("a", "b"), List.of("c"));
@@ -44,10 +48,10 @@ class BatchReadListenerTest {
             ok.add(List.copyOf(batch));
         }, null, 2, 100, NO_PROGRESS);
 
-        listener.invoke("bad", NO_CONTEXT);
-        listener.invoke("x", NO_CONTEXT);   // 第 1 批炸
-        listener.invoke("y", NO_CONTEXT);
-        listener.invoke("z", NO_CONTEXT);   // 第 2 批成功
+        listener.invoke("bad", row(2));
+        listener.invoke("x", row(3));   // 第 1 批炸
+        listener.invoke("y", row(4));
+        listener.invoke("z", row(5));   // 第 2 批成功
         listener.doAfterAllAnalysed(NO_CONTEXT);
 
         assertThat(ok).as("解析未中断，后续批次照常入库").containsExactly(List.of("y", "z"));
@@ -65,10 +69,10 @@ class BatchReadListenerTest {
         BatchReadListener<String> listener =
                 new BatchReadListener<>(batch -> { }, null, 100, 2, NO_PROGRESS);
 
-        listener.invoke("a", NO_CONTEXT);
-        listener.invoke("b", NO_CONTEXT);
+        listener.invoke("a", row(2));
+        listener.invoke("b", row(3));
 
-        assertThatThrownBy(() -> listener.invoke("c", NO_CONTEXT))
+        assertThatThrownBy(() -> listener.invoke("c", row(4)))
                 .isInstanceOf(ExcelException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ExcelErrorCode.TOO_MANY_ROWS)
                 .hasMessageContaining("2");
@@ -92,9 +96,18 @@ class BatchReadListenerTest {
         BatchReadListener<String> listener =
                 new BatchReadListener<>(batch -> { }, null, 0, 100, progress::add);
 
-        listener.invoke("a", NO_CONTEXT);
-        listener.invoke("b", NO_CONTEXT);
+        listener.invoke("a", row(2));
+        listener.invoke("b", row(3));
 
         assertThat(progress).containsExactly(1L, 2L);
+    }
+
+    /** @param rowNum 用户在 Excel 里看到的行号，从 1 开始 */
+    private static AnalysisContext row(int rowNum) {
+        ReadRowHolder holder = mock(ReadRowHolder.class);
+        when(holder.getRowIndex()).thenReturn(rowNum - 1);
+        AnalysisContext context = mock(AnalysisContext.class);
+        when(context.readRowHolder()).thenReturn(holder);
+        return context;
     }
 }

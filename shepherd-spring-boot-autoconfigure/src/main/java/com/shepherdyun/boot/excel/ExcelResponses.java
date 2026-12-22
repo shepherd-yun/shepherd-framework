@@ -50,9 +50,11 @@ public final class ExcelResponses {
                     }
                     writer.write(page, sheet);
                 }
-            } finally {
-                writer.finish();
+            } catch (Throwable ex) {
+                discard(writer, ex);
+                throw ex;
             }
+            writer.finish();
             response.getOutputStream().flush();
         } catch (Exception ex) {
             reset(response);
@@ -100,6 +102,19 @@ public final class ExcelResponses {
                 throw wrapped;
             }
             throw new ExcelException(ExcelErrorCode.WRITE_FAILED, "生成导入模板失败：" + fileName, ex);
+        }
+    }
+
+    /**
+     * 只清理临时文件，不输出。不能用 {@code writer.finish()}：它会把写了一半的工作簿发给用户，
+     * 那是一份能正常打开的 xlsx，看不出缺了数据，响应也随之提交，错误再也回落不成 JSON。
+     */
+    private static void discard(ExcelWriter writer, Throwable cause) {
+        try {
+            writer.writeContext().finish(true);
+        } catch (RuntimeException ex) {
+            // 清理失败不能盖掉真正的原因
+            cause.addSuppressed(ex);
         }
     }
 

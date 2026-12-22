@@ -215,4 +215,65 @@ class ExcelImporterTest {
 
         assertThat(consumed).extracting(UserDto::getName).containsExactly("张三");
     }
+
+    /** Fesod 默认跳过空行且不回调，按数据条数推算行号会偏小，用户照着报错找不到那一行。 */
+    @Test
+    void row_numbers_match_the_sheet_even_after_blank_rows() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (var wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook()) {
+            var sheet = wb.createSheet();
+            var head = sheet.createRow(0);
+            head.createCell(0).setCellValue("姓名");
+            head.createCell(1).setCellValue("部门");
+            sheet.createRow(1).createCell(0).setCellValue("张三");
+            // 第 3、4 行留空
+            sheet.createRow(4).createCell(1).setCellValue("市场部");
+            wb.write(out);
+        }
+
+        assertThat(errorRows(out.toByteArray(), UserDto.class)).containsExactly(5);
+    }
+
+    /**
+     * 已知限制：CSV 里什么都没有的空行在解析器层就被丢弃，不计入行号。让解析器保留它们的话，
+     * Fesod 会当成数据行回调，文件末尾多一个空行就多导入一条全空数据，比行号偏小更糟。
+     */
+    @Test
+    void csv_blank_lines_are_not_counted_in_row_numbers() {
+        byte[] csv = "姓名,部门\n张三,研发部\n\n\n,市场部\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThat(errorRows(csv, UserDto.class)).containsExactly(3);
+    }
+
+    public static class TwoRowHeadDto {
+        @ExcelProperty({"用户", "姓名"})
+        @NotBlank(message = "姓名不能为空")
+        private String name;
+
+        @ExcelProperty({"用户", "部门"})
+        private String deptName;
+
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public String getDeptName() { return deptName; }
+        public void setDeptName(String deptName) { this.deptName = deptName; }
+    }
+
+    @Test
+    void row_numbers_account_for_a_multi_row_head() {
+        TwoRowHeadDto bad = new TwoRowHeadDto();
+        bad.setDeptName("市场部");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        FesodSheet.write(out, TwoRowHeadDto.class).sheet("Sheet1").doWrite(List.of(bad));
+
+        assertThat(errorRows(out.toByteArray(), TwoRowHeadDto.class)).containsExactly(3);
+    }
+
+    private <T> List<Integer> errorRows(byte[] file, Class<T> head) {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            return importer(factory.getValidator())
+                    .read(new java.io.ByteArrayInputStream(file), head, batch -> { })
+                    .errors().stream().map(ExcelRowError::rowNum).toList();
+        }
+    }
 }
