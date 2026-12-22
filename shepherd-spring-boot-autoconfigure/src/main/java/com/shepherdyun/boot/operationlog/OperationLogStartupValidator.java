@@ -58,8 +58,9 @@ public class OperationLogStartupValidator implements SmartInitializingSingleton 
             throw new IllegalStateException("以下方法标了 @OperationLog，但容器里没有 OperationLogRecorder，"
                     + "日志无处保存：" + annotated + "。请选择其一："
                     + "1) 实现 OperationLogRecorder 并声明为 Bean，把日志写入自己的表；"
-                    + "2) 不需要操作日志时设置 shepherd.operation-log.enabled=false；"
-                    + "3) 移除这些方法上的 @OperationLog");
+                    + "2) 设置 shepherd.operation-log.store=jdbc，使用内置的 sys_operation_log 表；"
+                    + "3) 不需要操作日志时设置 shepherd.operation-log.enabled=false；"
+                    + "4) 移除这些方法上的 @OperationLog");
         }
     }
 

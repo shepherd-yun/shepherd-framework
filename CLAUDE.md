@@ -23,7 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 常用命令
 
 ```bash
-mvn -P home test                          # 全量单测（当前 345 个），唯一验收门槛
+mvn -P home test                          # 全量单测，唯一验收门槛
 mvn -P home test -Dtest=ExcelImporterTest # 单个测试类
 mvn -P home test -Dtest='ExcelImporterTest#reads_rows_in_batches_and_reports_success'  # 单个方法
 mvn -P home -DskipTests install           # 装进本地仓库，供本机下游项目联调
@@ -72,7 +72,7 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 | `ShepherdMybatisAutoConfiguration` | classpath 有 MyBatis-Plus |
 | `ShepherdOpenApiAutoConfiguration` | classpath 有 springdoc |
 | `ShepherdRateLimitAutoConfiguration` | classpath 有 aspectj + redis **且容器里有 `StringRedisTemplate`** |
-| `ShepherdOperationLogAutoConfiguration` | classpath 有 aspectj + spring-tx 且 `shepherd.operation-log.enabled≠false`（不要求 Web 环境） |
+| `ShepherdOperationLogAutoConfiguration` | classpath 有 aspectj + spring-tx 且 `shepherd.operation-log.enabled≠false`（不要求 Web 环境）；内置 JDBC 存储再要求 `shepherd.operation-log.store=jdbc`，此时缺 `JdbcTemplate` 或缺表都启动失败 |
 | `ShepherdStorageAutoConfiguration` | `shepherd.storage.enabled=true` |
 | `ShepherdSerialNoAutoConfiguration` | 有 `StringRedisTemplate`（缺则静默不装配） |
 | `ShepherdExcelAutoConfiguration` | `shepherd.excel.enabled=true`（异步层再要求有 `StringRedisTemplate`） |
@@ -105,6 +105,7 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 - JUnit 5 + AssertJ + Mockito；自动配置类一律用 `ApplicationContextRunner` / `WebApplicationContextRunner`，断言 `hasSingleBean` / `doesNotHaveBean` / `getFailure()`，不起真实容器。
 - 测试方法名用 snake_case 描述行为（`starter_decorator_stands_down_for_a_downstream_one`），读起来是一句话。
 - 每个「设计取舍」都应该有一个钉死它的测试，并在测试或生产代码的 javadoc 里写清**为什么**这么做——本仓库的注释风格是解释权衡，不是复述代码。
+- 操作日志的内置存储用 H2 的 PostgreSQL / MySQL 兼容模式执行附带的建表脚本（`OperationLogJdbcStoreTest`）。改列时，两份 `schema-*.sql`、`JdbcOperationLogRecorder` 的列名与截断长度要一起改；已发布的表结构是对外契约，加列会要求所有下游改表。
 - **不写容器化集成测试**。`S3ClientsTest` 只验证四种 preset 都能构建出客户端（断言全是 `isNotNull()`），**不验证真实连通性**；`AliyunObjectStorage` 只有 Mockito 单测。别误判 S3/OSS 实现有真实读写覆盖。
 
 ## 新增一项能力时的清单

@@ -4,7 +4,7 @@
 
 后端工程地基：统一响应契约与自动包装、全局异常、TraceId（含 @Async 透传）、CORS、访问日志、防重复提交与限流、MyBatis-Plus 审计填充、JWT 认证链、OpenAPI 自动配置、对象存储（S3 协议 + 阿里云 OSS 原生）、单号生成、Excel 导入导出。
 
-**基线要求：Spring Boot 4.2.x / Java 21。** 105 个类是对着 Spring Framework 7 / Jackson 3（`tools.jackson.*`）编译的，低于此基线不保证可用（见下文「方式 B」的版本风险说明）。
+**基线要求：Spring Boot 4.2.x / Java 21。** 所有类都是对着 Spring Framework 7 / Jackson 3（`tools.jackson.*`）编译的，低于此基线不保证可用（见下文「方式 B」的版本风险说明）。
 
 多模块 Maven 工程，groupId 与基础包分别为 `com.shepherdyun` / `com.shepherdyun.boot`，所有制品版本号统一（当前最新版本见顶部徽章），发布在 [Maven Central](https://central.sonatype.com/namespace/com.shepherdyun)：
 
@@ -250,6 +250,7 @@ Starter 会把这些 Bean 按 `@Order` 排好，**分页插件固定放在最后
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
 | `shepherd.operation-log.enabled` | `true` | 关闭则 `@OperationLog` 不产生日志，也不再检查是否实现了 `OperationLogRecorder` |
+| `shepherd.operation-log.store` | 无 | 填 `jdbc` 使用内置存储，写入 `sys_operation_log` 表（需先建表）；不填则由项目实现 `OperationLogRecorder` |
 
 用法见下文「操作日志」。
 
@@ -304,7 +305,7 @@ public void sendSmsCode(@RequestBody @Valid SmsCodeRequest req) { ... }
 ## 操作日志
 
 `@OperationLog` 标在业务方法上，每次调用产生一条日志：谁、何时、对哪个对象做了什么、成败、指定字段的新旧值。
-Starter 只负责采集，**表结构与保存由项目实现**。
+Starter 负责采集；保存可用内置的 `sys_operation_log` 表，也可由项目自己实现。
 
 ```java
 private static final FieldDiff<Order> DIFF = FieldDiff.<Order>builder()
@@ -332,60 +333,55 @@ public void update(OrderUpdateRequest req) {
 
 ### 保存日志
 
-实现 `OperationLogRecorder` 并声明为 Bean。**用了 `@OperationLog` 却没有实现，启动直接失败**；没用注解则不要求。
+二选一。**用了 `@OperationLog` 却两者都没有，启动直接失败**；没用注解则不要求。
+
+**方式 A：内置存储**（PostgreSQL、MySQL 5.7+）
+
+1. 建表。脚本在 `shepherd-spring-boot-autoconfigure` 的 jar 内，复制到项目的 Flyway 等迁移脚本里执行，Starter 不会自动建表：
+   [schema-postgresql.sql](shepherd-spring-boot-autoconfigure/src/main/resources/com/shepherdyun/boot/operationlog/schema-postgresql.sql)、[schema-mysql.sql](shepherd-spring-boot-autoconfigure/src/main/resources/com/shepherdyun/boot/operationlog/schema-mysql.sql)
+2. 开启：
+
+```yaml
+shepherd:
+  operation-log:
+    store: jdbc
+```
+
+- 需要 `JdbcTemplate`，`starter-mybatis` 已带；没用它的项目引入 `spring-boot-starter-jdbc`。多数据源时使用标了 `@Primary` 的那个。
+- 启动时会查一次表结构，表不存在、缺列或账号没有 `SELECT` 权限都会启动失败。
+- 所有业务共用这一张表，用 `module` + `biz_id` 区分。`changes` 存 JSON 数组：`[{"field","label","oldValue","newValue"}]`。PostgreSQL 下需要按字段查时用 `changes::jsonb @> '[{"field":"amount"}]'`。
+- 超过列宽的值会被截断，不会报错。
+- 可以给表加列（须可空或有默认值）和索引，但内置存储不会写入新加的列；要写入请改用方式 B。
+- 不提供查询接口，也不清理历史数据，由项目自行处理。
+
+**方式 B：自己实现**
+
+需要其他列、存 ES 或发 MQ 时，实现 `OperationLogRecorder` 并声明为 Bean，它优先于内置存储：
 
 ```java
 @Component
 @RequiredArgsConstructor
 public class DbOperationLogRecorder implements OperationLogRecorder {
-    private final SysOperationLogMapper mapper;
+    private final MyOperationLogMapper mapper;
     private final JsonMapper jsonMapper;
 
     @Override
     public void record(OperationLogRecord r) {
-        SysOperationLog row = new SysOperationLog();
+        MyOperationLog row = new MyOperationLog();
         row.setModule(r.module());
         row.setAction(r.action());
         row.setBizId(r.bizId());
         row.setOperatorId(r.operatorId());
-        row.setOccurredAt(r.occurredAt());
-        row.setDurationMs(r.duration().toMillis());
+        row.setOccurredAt(r.occurredAt());   // Instant
         row.setSuccess(r.success());
-        row.setErrorMessage(r.errorMessage());
-        row.setClientIp(r.clientIp());
-        row.setRequestMethod(r.requestMethod());
-        row.setRequestUri(r.requestUri());
-        row.setTraceId(r.traceId());
-        row.setChanges(jsonMapper.writeValueAsString(r.changes())); // [{"field","label","oldValue","newValue"}]
+        row.setChanges(jsonMapper.writeValueAsString(r.changes()));
+        // 其余可用字段：duration、errorMessage、clientIp、requestMethod、requestUri、traceId
         mapper.insert(row);
     }
 }
 ```
 
-建表参考（PostgreSQL，按项目需要增减，Starter 不会自动建表）：
-
-```sql
-CREATE TABLE sys_operation_log (
-    id             BIGINT PRIMARY KEY,
-    module         VARCHAR(64)  NOT NULL,
-    action         VARCHAR(64)  NOT NULL,
-    biz_id         VARCHAR(128),
-    operator_id    BIGINT,
-    occurred_at    TIMESTAMPTZ  NOT NULL,
-    duration_ms    BIGINT       NOT NULL,
-    success        BOOLEAN      NOT NULL,
-    error_message  VARCHAR(1000),
-    client_ip      VARCHAR(64),
-    request_method VARCHAR(16),
-    request_uri    VARCHAR(1000),
-    trace_id       VARCHAR(128),
-    changes        TEXT         NOT NULL
-);
-CREATE INDEX idx_operation_log_biz ON sys_operation_log (module, biz_id, occurred_at);
-CREATE INDEX idx_operation_log_operator ON sys_operation_log (operator_id, occurred_at);
-```
-
-实体的 `occurredAt` 类型用 `Instant`。成功日志与业务同一事务，字段超长会让业务回滚，列宽要留足或在 recorder 里截断。
+成功日志与业务同一事务，字段超长会让业务回滚，列宽要留足或在 recorder 里截断。
 recorder 执行期间调用到的 `@OperationLog` 方法不再产生日志，避免无限递归。
 
 操作人 id 来自 `AuditorProvider`。要冗余操作人姓名，可在 recorder 里从 `SecurityContextHolder` 取，它与业务方法在同一线程执行。
@@ -776,15 +772,17 @@ shepherd:
 
 ## 已知取舍
 
-- **不写容器化集成测试**：Starter 的 `S3ClientsTest`（5 个用例）断言均为 `isNotNull()`，只验证「`aliyun`/`r2`/`minio`/`aws` 四种 preset 都能成功构建 `S3Client`/`S3Presigner`」这条接线，**不验证真实连通性**（未起 MinIO/真实端点）。不要误以为 S3 实现有集成测试覆盖真实读写。
+- **不写容器化集成测试**：Starter 的 `S3ClientsTest` 断言均为 `isNotNull()`，只验证「`aliyun`/`r2`/`minio`/`aws` 四种 preset 都能成功构建 `S3Client`/`S3Presigner`」这条接线，**不验证真实连通性**（未起 MinIO/真实端点）。不要误以为 S3 实现有集成测试覆盖真实读写。
 - **阿里云原生实现（`AliyunObjectStorage`）仅有 Mockito 单测覆盖**，无集成测试——阿里云 OSS 没有本地模拟器，真实凭证 IT 需要使用方按需自行验证。
-- backend 保留了 3 个 Testcontainers `*IT`（随本次迁移更新到编译通过），但不纳入本 Starter 的验收门槛，由使用方按需手动 `mvn verify` 运行。
+- backend 保留了几个 Testcontainers `*IT`（随本次迁移更新到编译通过），但不纳入本 Starter 的验收门槛，由使用方按需手动 `mvn verify` 运行。
 - **存储错误码按 HTTP 语义分散在 `400`/`404`/`500` 三段**，不再是模块连续段。这是有意的取舍：错误码首要服务于「前端该怎么处理」，模块归属由 message + traceId 在日志里追。
 - **`ClientIps` 依赖的 `X-Forwarded-For` / `X-Real-IP` 是客户端可伪造的请求头**。没有可信反向代理覆写它们时，`IP` 维度限流（包括 `USER`、`KEY` 取不到值时回落到的 IP）只是「防误触」量级的措施，不具备对抗恶意流量的安全强度。
 - **Starter 的 `TaskDecorator` 标了 `@ConditionalOnMissingBean(TaskDecorator.class)`**：下游一旦自定义 `TaskDecorator`，Starter 让位，traceId 透传需下游自行实现。这是必须的——Boot 用 `ObjectProvider` 取唯一 `TaskDecorator`，两个并存会被**静默跳过**，透传双双失效且无任何报错。
 - **`@RepeatSubmit` / `@RateLimit` 需要 AOP 与 Redis 同时在场**（`spring-boot-starter-aspectj` + `spring-boot-starter-data-redis`）。缺任一则两个 Aspect 静默不装配——它们是可选增强能力，没有 fail-fast 的理由，但后果是注解写了却不生效，需自行确认依赖到位。
 - **限流与防重先于事务和操作日志执行**：被 `@RateLimit` / `@RepeatSubmit` 拒绝的请求不会开启事务，也不产生操作日志，否则刷接口会变成刷库。参数校验失败、无权限等在进入方法前就被拒绝的请求同样不产生操作日志。
 - **操作日志不自动拦截 SQL，字段变更由业务代码显式提交**：自动拦截要解析 SQL，解析失败就会漏记，还会给每次更新加一次查询；MyBatis-Plus 自带的 `DataChangeRecorderInnerInterceptor` 也已废弃。绕过应用直接改库的操作记录不到，这类合规要求应使用数据库触发器或 binlog 订阅。
+- **操作日志的内置存储不默认开启**：成功日志写失败会让业务回滚，没建表就自动启用会使所有带注解的操作失败。表名和列固定，不可配置；要定制就自己实现 `OperationLogRecorder`。
+- **`changes` 列在 PostgreSQL 上用 `TEXT` 而不是 `JSONB`**：主要用法是按 `module` + `biz_id` 查出后整体展示；`JSONB` 拒收 `\u0000`，字段值里混进一个空字符就会让业务回滚。需要按字段查时可在查询里转换。
 - **操作日志默认同步写入**：异步写入在进程崩溃时会丢日志，出现改了数据却查不到操作人。要走 MQ 可在自己的 `OperationLogRecorder` 里做，并自行承担丢失风险。
 - **操作日志的失败记录使用 `REQUIRES_NEW`**：带注解的方法在外层事务里失败时，会临时多占一个数据库连接，连接池不要配得过小。容器里有多个事务管理器且没有 `@Primary` 时，Starter 无法判断用哪个，会改为直接写入，此时失败日志会随外层事务一起回滚，请给日志表所在的那个标上 `@Primary`。
 - **`@OperationLog` 需要 AOP 与 spring-tx 在 classpath 上**（`starter-web` 两者都带），缺任一则静默不装配，注解写了不生效。
