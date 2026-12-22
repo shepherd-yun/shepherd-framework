@@ -10,6 +10,8 @@ import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.jspecify.annotations.Nullable;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -24,7 +26,11 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 
+/**
+ * 显式排在事务与操作日志切面之前：被拒绝的请求不该开事务，更不该产生操作日志，否则刷接口就变成了刷库。
+ */
 @Aspect
+@Order(Ordered.LOWEST_PRECEDENCE - 100)
 public class RepeatSubmitAspect {
 
     private static final String KEY_PREFIX = "shepherd:repeat:";

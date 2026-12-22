@@ -245,6 +245,14 @@ Starter 会把这些 Bean 按 `@Order` 排好，**分页插件固定放在最后
 | `shepherd.storage.presign-default-ttl` | `15m` | |
 | `shepherd.storage.path-style-access` / `chunked-encoding` / `checksum-compat-mode` | 无（取 preset 值） | 显式设置时覆盖 preset |
 
+### `shepherd.operation-log.*`
+
+| 配置项 | 默认值 | 说明 |
+|---|---|---|
+| `shepherd.operation-log.enabled` | `true` | 关闭则 `@OperationLog` 不产生日志，也不再检查是否实现了 `OperationLogRecorder` |
+
+用法见下文「操作日志」。
+
 ### `shepherd.excel.*`（需 `shepherd.excel.enabled=true` 才装配）
 
 | 属性 | 默认值 | 说明 |
@@ -292,6 +300,80 @@ public void sendSmsCode(@RequestBody @Valid SmsCodeRequest req) { ... }
 - **写错会直接报错**：`dimension = KEY` 但没写 `key`，或者写了 `key` 但 `dimension` 不是 `KEY`，调用时都抛 `IllegalStateException`。第二种如果静默按 IP 计数，「每个手机号 1 次」就会悄悄变成「每个 IP 1 次」。
 - 叠加的多个限流里，前面的一个已经拒绝时，后面的不再计数。被拒绝的那次调用本身仍然计入拒绝它的那个窗口，这和单个 `@RateLimit` 的行为一致。
 - Redis key 形如 `shepherd:rate:{类名#方法}:{次数}/{窗口}:{维度值}`。key 里带「次数/窗口」，是为了让叠加的限流各自计数。
+
+## 操作日志
+
+`@OperationLog` 标在业务方法上，每次调用产生一条日志：谁、何时、对哪个对象做了什么、成败、指定字段的新旧值。
+Starter 只负责采集，**表结构与保存由项目实现**。
+
+```java
+private static final FieldDiff<Order> DIFF = FieldDiff.<Order>builder()
+        .field("status", "状态", Order::getStatus, OrderStatus::getLabel) // 转成可读文案
+        .field("amount", "金额", Order::getAmount)
+        .masked("phone", "手机号", Order::getPhone)                       // 只记「改过」，值显示为 ***
+        .build();
+
+@Transactional
+@OperationLog(module = "订单", action = "修改", bizId = "#req.id")
+public void update(OrderUpdateRequest req) {
+    Order order = orderMapper.selectById(req.id());
+    var before = DIFF.snapshot(order);                    // 必须在修改之前
+    order.setStatus(req.status());
+    orderMapper.updateById(order);
+    OperationLogContext.changes(before.compareTo(order)); // 没有变化的字段不会记录
+}
+```
+
+- **只记录列出的字段**，没列出的不会进日志。
+- **新增**：`DIFF.snapshot(null).compareTo(order)`，`bizId` 用 `#result` 取返回值；**删除**：`before.compareTo(null)`。
+- `compareTo` 要传完整对象。只填了部分字段的更新对象，没填的字段会被当成「改成了空」。
+- `bizId` 是 SpEL，参数名依赖编译参数 `-parameters`（继承 `shepherd-parent` 即已开启），否则用 `#p0`。语法错误在启动时报出；运行时求值失败只打 WARN，`bizId` 记为 null。
+- 注解要标在**实现类**的 public 方法上，标在接口方法上不生效；同类内部自调用也不生效。批量操作请逐条调用另一个 Bean 上带注解的方法。
+
+### 保存日志
+
+实现 `OperationLogRecorder` 并声明为 Bean。**用了 `@OperationLog` 却没有实现，启动直接失败**；没用注解则不要求。
+
+```java
+@Component
+@RequiredArgsConstructor
+public class DbOperationLogRecorder implements OperationLogRecorder {
+    private final SysOperationLogMapper mapper;
+    private final JsonMapper jsonMapper;
+
+    @Override
+    public void record(OperationLogRecord r) {
+        SysOperationLog row = new SysOperationLog();
+        row.setModule(r.module());
+        row.setAction(r.action());
+        row.setBizId(r.bizId());
+        row.setOperatorId(r.operatorId());
+        row.setOccurredAt(r.occurredAt());
+        row.setDurationMs(r.duration().toMillis());
+        row.setSuccess(r.success());
+        row.setErrorMessage(r.errorMessage());
+        row.setClientIp(r.clientIp());
+        row.setRequestMethod(r.requestMethod());
+        row.setRequestUri(r.requestUri());
+        row.setTraceId(r.traceId());
+        row.setChanges(jsonMapper.writeValueAsString(r.changes())); // [{"field","label","oldValue","newValue"}]
+        mapper.insert(row);
+    }
+}
+```
+
+操作人 id 来自 `AuditorProvider`。要冗余操作人姓名，可在 recorder 里从 `SecurityContextHolder` 取，它与业务方法在同一线程执行。
+失败原因只有业务异常（`BizException`）记文案，其他异常只记类名，避免 SQL 等内部信息入库，细节凭 `traceId` 查日志。
+
+### 写入时机
+
+| 情况 | 处理 |
+|---|---|
+| 成功，方法处于可写事务中 | 与业务**同一事务**写入；日志写失败，业务一并回滚 |
+| 成功，但没有事务或为只读事务 | 方法结束后独立写入；写失败打 ERROR，不影响业务 |
+| 业务抛异常或提交失败 | 用新事务写一条失败日志，再抛出原异常 |
+
+所以请把注解标在带 `@Transactional` 的 service 方法上。标在 controller 上时业务事务已经提交，日志写失败就会漏记。
 
 ## 单号生成
 
@@ -675,6 +757,11 @@ shepherd:
 - **`ClientIps` 依赖的 `X-Forwarded-For` / `X-Real-IP` 是客户端可伪造的请求头**。没有可信反向代理覆写它们时，`IP` 维度限流（包括 `USER`、`KEY` 取不到值时回落到的 IP）只是「防误触」量级的措施，不具备对抗恶意流量的安全强度。
 - **Starter 的 `TaskDecorator` 标了 `@ConditionalOnMissingBean(TaskDecorator.class)`**：下游一旦自定义 `TaskDecorator`，Starter 让位，traceId 透传需下游自行实现。这是必须的——Boot 用 `ObjectProvider` 取唯一 `TaskDecorator`，两个并存会被**静默跳过**，透传双双失效且无任何报错。
 - **`@RepeatSubmit` / `@RateLimit` 需要 AOP 与 Redis 同时在场**（`spring-boot-starter-aspectj` + `spring-boot-starter-data-redis`）。缺任一则两个 Aspect 静默不装配——它们是可选增强能力，没有 fail-fast 的理由，但后果是注解写了却不生效，需自行确认依赖到位。
+- **限流与防重先于事务和操作日志执行**：被 `@RateLimit` / `@RepeatSubmit` 拒绝的请求不会开启事务，也不产生操作日志，否则刷接口会变成刷库。参数校验失败、无权限等在进入方法前就被拒绝的请求同样不产生操作日志。
+- **操作日志不自动拦截 SQL，字段变更由业务代码显式提交**：自动拦截要解析 SQL，解析失败就会漏记，还会给每次更新加一次查询；MyBatis-Plus 自带的 `DataChangeRecorderInnerInterceptor` 也已废弃。绕过应用直接改库的操作记录不到，这类合规要求应使用数据库触发器或 binlog 订阅。
+- **操作日志默认同步写入**：异步写入在进程崩溃时会丢日志，出现改了数据却查不到操作人。要走 MQ 可在自己的 `OperationLogRecorder` 里做，并自行承担丢失风险。
+- **操作日志的失败记录使用 `REQUIRES_NEW`**：带注解的方法在外层事务里失败时，会临时多占一个数据库连接，连接池不要配得过小。
+- **`@OperationLog` 需要 AOP 与 spring-tx 在 classpath 上**（`starter-web` 两者都带），缺任一则静默不装配，注解写了不生效。
 - 明确不做：分片上传（由预签名直传绕过）、桶管理、图片处理（厂商特有能力，进 SPI 会撑爆接口）；Starter 不提供上传 REST 接口——鉴权、限流、落库需求各项目不同，那是业务方的事。
 
 ## 开发与发布

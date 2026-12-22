@@ -12,8 +12,10 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.context.expression.MethodBasedEvaluationContext;
 import org.springframework.core.DefaultParameterNameDiscoverer;
+import org.springframework.core.Ordered;
 import org.springframework.core.ParameterNameDiscoverer;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.core.annotation.Order;
 import org.springframework.expression.Expression;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.security.core.Authentication;
@@ -29,7 +31,11 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * 显式排在事务与操作日志切面之前：被拒绝的请求不该开事务，更不该产生操作日志，否则刷接口就变成了刷库。
+ */
 @Aspect
+@Order(Ordered.LOWEST_PRECEDENCE - 100)
 public class RateLimitAspect {
 
     private static final String KEY_PREFIX = "shepherd:rate:";

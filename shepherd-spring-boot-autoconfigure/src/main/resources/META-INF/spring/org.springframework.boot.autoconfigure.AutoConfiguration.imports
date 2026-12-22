@@ -6,3 +6,4 @@ com.shepherdyun.boot.autoconfigure.ShepherdSecurityAutoConfiguration
 com.shepherdyun.boot.autoconfigure.ShepherdStorageAutoConfiguration
 com.shepherdyun.boot.autoconfigure.ShepherdSerialNoAutoConfiguration
 com.shepherdyun.boot.autoconfigure.ShepherdExcelAutoConfiguration
+com.shepherdyun.boot.autoconfigure.ShepherdOperationLogAutoConfiguration

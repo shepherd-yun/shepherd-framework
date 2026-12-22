@@ -23,7 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 常用命令
 
 ```bash
-mvn -P home test                          # 全量单测（当前 298 个），唯一验收门槛
+mvn -P home test                          # 全量单测（当前 338 个），唯一验收门槛
 mvn -P home test -Dtest=ExcelImporterTest # 单个测试类
 mvn -P home test -Dtest='ExcelImporterTest#reads_rows_in_batches_and_reports_success'  # 单个方法
 mvn -P home -DskipTests install           # 装进本地仓库，供本机下游项目联调
@@ -61,7 +61,7 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 
 ## 自动配置架构
 
-8 个 `@AutoConfiguration` 类全在 `com.shepherdyun.boot.autoconfigure`，注册在
+9 个 `@AutoConfiguration` 类全在 `com.shepherdyun.boot.autoconfigure`，注册在
 `src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`。
 **新增自动配置类必须手动加进这个文件**，否则永远不生效且没有任何报错。
 
@@ -72,6 +72,7 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 | `ShepherdMybatisAutoConfiguration` | classpath 有 MyBatis-Plus |
 | `ShepherdOpenApiAutoConfiguration` | classpath 有 springdoc |
 | `ShepherdRateLimitAutoConfiguration` | classpath 有 aspectj + redis **且容器里有 `StringRedisTemplate`** |
+| `ShepherdOperationLogAutoConfiguration` | classpath 有 aspectj + spring-tx 且 `shepherd.operation-log.enabled≠false`（不要求 Web 环境） |
 | `ShepherdStorageAutoConfiguration` | `shepherd.storage.enabled=true` |
 | `ShepherdSerialNoAutoConfiguration` | 有 `StringRedisTemplate`（缺则静默不装配） |
 | `ShepherdExcelAutoConfiguration` | `shepherd.excel.enabled=true`（异步层再要求有 `StringRedisTemplate`） |
@@ -80,13 +81,14 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 
 改动装配逻辑时按这个标准走，别凭感觉：
 
-1. **fail-fast（启动抛异常）**——缺失会造成安全语义失效或运行期才炸的费解报错时用。做法是声明一个 `@ConditionalOnMissingBean(X.class)` 的「兜底 Bean 方法」，方法体直接 `throw new IllegalStateException(...)`，异常文案要列出可操作的几条出路。范例：`ShepherdSecurityAutoConfiguration.missingLoginTokenStore()`（缺 Redis 时不做 no-op 降级，因为那会让登出与踢人静默失效）、`ShepherdStorageAutoConfiguration.missingObjectStorage()`、`ShepherdExcelAutoConfiguration` 异步层缺 `ObjectStorage` / `SerialNoGenerator`。
+1. **fail-fast（启动抛异常）**——缺失会造成安全语义失效或运行期才炸的费解报错时用。做法是声明一个 `@ConditionalOnMissingBean(X.class)` 的「兜底 Bean 方法」，方法体直接 `throw new IllegalStateException(...)`，异常文案要列出可操作的几条出路。范例：`ShepherdSecurityAutoConfiguration.missingLoginTokenStore()`（缺 Redis 时不做 no-op 降级，因为那会让登出与踢人静默失效）、`ShepherdStorageAutoConfiguration.missingObjectStorage()`、`ShepherdExcelAutoConfiguration` 异步层缺 `ObjectStorage` / `SerialNoGenerator`。变体：能力随 `starter-web` 进入所有下游、但只有用到的项目才该被要求时，不能用兜底 Bean，改为启动时扫描到注解才失败，见 `OperationLogStartupValidator`。
 2. **静默不装配**——纯可选增强，缺了只是功能没有。范例：`@RepeatSubmit` / `@RateLimit` 缺 AOP 或 Redis、`SerialNoGenerator` 缺 Redis。代价是「注解写了不生效」，所以 README 必须写明前提。
 3. **让位（`@ConditionalOnMissingBean`）**——下游声明同类型 Bean 即接管。**Starter 的每个 Bean 都必须挂这个。** 注意 `SecurityFilterChain` 是整体接管：下游一旦自己声明，`shepherd.security.permit-urls` 等配置对它完全无效。
 
-两个特别注意点：
+三个特别注意点：
 
 - `MdcTaskDecorator` 必须标 `@ConditionalOnMissingBean(TaskDecorator.class)`（按类型而非按方法）：Boot 用 `ObjectProvider` 取唯一 `TaskDecorator`，容器里存在两个会被**静默跳过**，traceId 透传双双失效且无任何报错。
+- 操作日志的两层切面靠 `@Order` 与事务 advisor 的相对位置工作（外层在事务外、内层在事务内），改动任何切面的顺序都要跑 `OperationLogTransactionTest`。切面的依赖必须经 `ObjectProvider` 延迟获取，直接注入会让 recorder 与 Mapper 提前创建、错过代理。
 - 嵌套 `@Configuration` 类在配置解析阶段先于外层类自身的 `@Bean` 方法被处理，所以「嵌套类提供真实 Bean + 外层类提供 fail-fast 兜底 Bean」这个组合是成立的（`ShepherdStorageAutoConfigurationTest` 已用 `ApplicationContextRunner` 钉死）。
 
 ## 响应契约与错误码
