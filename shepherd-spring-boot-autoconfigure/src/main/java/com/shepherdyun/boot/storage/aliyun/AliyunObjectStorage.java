@@ -14,6 +14,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Date;
 import java.util.Map;
@@ -55,6 +56,23 @@ public class AliyunObjectStorage implements ObjectStorage {
     @Override
     public ObjectRef put(String key, byte[] bytes, @Nullable String contentType) {
         return put(key, new ByteArrayInputStream(bytes), bytes.length, contentType);
+    }
+
+    @Override
+    public ObjectRef put(String key, Path file, @Nullable String contentType) {
+        String k = ObjectKeys.normalize(key);
+        try {
+            long size = file.toFile().length();
+            ObjectMetadata metadata = new ObjectMetadata();
+            metadata.setContentLength(size);
+            if (contentType != null) {
+                metadata.setContentType(contentType);
+            }
+            PutObjectResult result = oss.putObject(bucket(), k, file.toFile(), metadata);
+            return new ObjectRef(bucket(), k, result.getETag(), size);
+        } catch (OSSException | ClientException e) {
+            throw new StorageException(StorageErrorCode.UPLOAD_FAILED, "上传失败：" + k, e);
+        }
     }
 
     @Override

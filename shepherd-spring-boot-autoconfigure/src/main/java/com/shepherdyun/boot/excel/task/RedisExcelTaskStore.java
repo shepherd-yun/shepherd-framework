@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.util.Optional;
 
 /**
@@ -17,6 +18,7 @@ public class RedisExcelTaskStore implements ExcelTaskStore {
 
     private static final Logger log = LoggerFactory.getLogger(RedisExcelTaskStore.class);
     private static final String KEY_PREFIX = "shepherd:excel:task:";
+    private static final String ALIVE_KEY_PREFIX = "shepherd:excel:task-alive:";
 
     private final StringRedisTemplate redis;
     private final ShepherdExcelProperties properties;
@@ -50,5 +52,15 @@ public class RedisExcelTaskStore implements ExcelTaskStore {
             log.warn("Excel 任务 {} 的记录无法反序列化，按不存在处理", id, ex);
             return Optional.empty();
         }
+    }
+
+    @Override
+    public void heartbeat(String id, Duration ttl) {
+        redis.opsForValue().set(ALIVE_KEY_PREFIX + id, "1", ttl);
+    }
+
+    @Override
+    public boolean isAlive(String id) {
+        return Boolean.TRUE.equals(redis.hasKey(ALIVE_KEY_PREFIX + id));
     }
 }

@@ -17,6 +17,8 @@ class ExcelErrorCodeTest {
         assertThat(ExcelErrorCode.TASK_NOT_FOUND.getCode()).isEqualTo(40402);
         // 行数超限是 413 语义
         assertThat(ExcelErrorCode.TOO_MANY_ROWS.getCode()).isEqualTo(41301);
+        // 队列满是 429 语义：稍后重试即可
+        assertThat(ExcelErrorCode.TOO_MANY_TASKS.getCode()).isEqualTo(42901);
         // 解析/生成失败是服务端故障
         assertThat(ExcelErrorCode.PARSE_FAILED.getCode()).isEqualTo(50005);
         assertThat(ExcelErrorCode.WRITE_FAILED.getCode()).isEqualTo(50006);

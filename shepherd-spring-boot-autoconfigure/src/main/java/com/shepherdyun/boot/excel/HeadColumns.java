@@ -1,6 +1,6 @@
 package com.shepherdyun.boot.excel;
 
-import cn.idev.excel.annotation.ExcelProperty;
+import org.apache.fesod.sheet.annotation.ExcelProperty;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -14,7 +14,7 @@ import java.util.Map;
  * <p>模板下拉按字段名而非列索引定位：在 DTO 中间插一列时，列索引写法会静默错位，
  * 字段名写法则在生成模板时立即失败。
  *
- * <p>排序规则与 FastExcel 的表头一致：显式设了 {@code index()} 的字段占据该列，
+ * <p>排序规则与 Fesod 的表头一致：显式设了 {@code index()} 的字段占据该列，
  * 未设的按声明顺序填入剩余列位。
  */
 final class HeadColumns {

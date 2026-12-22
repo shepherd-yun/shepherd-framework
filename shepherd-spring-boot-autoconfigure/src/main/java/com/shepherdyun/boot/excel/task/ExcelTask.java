@@ -37,6 +37,11 @@ public record ExcelTask(
                 total, processed, resultKey, null, createdAt, Instant.now());
     }
 
+    /** 是否已到终态。 */
+    boolean finished() {
+        return status == ExcelTaskStatus.SUCCEEDED || status == ExcelTaskStatus.FAILED;
+    }
+
     public ExcelTask failed(String errorMessage) {
         return new ExcelTask(id, type, ExcelTaskStatus.FAILED, ownerId, fileName,
                 total, processed, resultKey, errorMessage, createdAt, Instant.now());

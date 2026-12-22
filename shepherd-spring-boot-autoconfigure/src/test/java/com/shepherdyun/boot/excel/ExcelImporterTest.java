@@ -1,7 +1,7 @@
 package com.shepherdyun.boot.excel;
 
-import cn.idev.excel.FastExcel;
-import cn.idev.excel.annotation.ExcelProperty;
+import org.apache.fesod.sheet.FesodSheet;
+import org.apache.fesod.sheet.annotation.ExcelProperty;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.NotBlank;
@@ -41,7 +41,7 @@ class ExcelImporterTest {
 
     private static MockMultipartFile xlsx(String fileName, List<UserDto> rows) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        FastExcel.write(out, UserDto.class).sheet("Sheet1").doWrite(rows);
+        FesodSheet.write(out, UserDto.class).sheet("Sheet1").doWrite(rows);
         return new MockMultipartFile("file", fileName,
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 out.toByteArray());
@@ -120,7 +120,7 @@ class ExcelImporterTest {
         StrictDto bad = new StrictDto();
         bad.setRemark("姓名和部门都没填");
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        FastExcel.write(out, StrictDto.class).sheet("Sheet1").doWrite(List.of(bad));
+        FesodSheet.write(out, StrictDto.class).sheet("Sheet1").doWrite(List.of(bad));
 
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             ExcelImportResult<StrictDto> r = importer(factory.getValidator()).read(
@@ -152,7 +152,7 @@ class ExcelImporterTest {
 
     @Test
     void wraps_corrupt_file_into_parse_failed_keeping_the_cause() throws Exception {
-        // 注意：随便一串非 Excel 字节不会触发解析失败——FastExcel 按魔数嗅探格式，
+        // 注意：随便一串非 Excel 字节不会触发解析失败——Fesod 按魔数嗅探格式，
         // 认不出 xls/xlsx 时回落成 CSV 解析，结果是「0 行」而非异常。
         // 要测 PARSE_FAILED 必须给出「自称 OOXML 但结构损坏」的字节：截断一个真实 xlsx。
         byte[] intact = xlsx("users.xlsx", List.of(new UserDto("张三", "研发部"))).getBytes();
@@ -165,5 +165,54 @@ class ExcelImporterTest {
                 .isInstanceOf(ExcelException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ExcelErrorCode.PARSE_FAILED)
                 .hasCauseInstanceOf(Exception.class);
+    }
+
+    /** 批次边读边提交：超限若读到才发现，前面的已入库，用户按提示拆分重传就会重复导入。 */
+    @Test
+    void a_file_over_the_row_limit_is_refused_before_anything_is_consumed() {
+        ShepherdExcelProperties props = new ShepherdExcelProperties();
+        props.setBatchSize(1);
+        props.setMaxRows(2);
+        List<UserDto> consumed = new ArrayList<>();
+        var file = xlsx("users.xlsx", List.of(
+                new UserDto("张三", "a"), new UserDto("李四", "b"), new UserDto("王五", "c")));
+
+        assertThatThrownBy(() -> new ExcelImporter(props, null).read(file, UserDto.class, consumed::addAll))
+                .hasFieldOrPropertyWithValue("errorCode", ExcelErrorCode.TOO_MANY_ROWS);
+        assertThat(consumed).isEmpty();
+    }
+
+    public static class QuantityDto {
+        @ExcelProperty("数量") private Integer quantity;
+
+        public Integer getQuantity() { return quantity; }
+        public void setQuantity(Integer quantity) { this.quantity = quantity; }
+    }
+
+    @Test
+    void an_unconvertible_cell_is_refused_before_anything_is_consumed() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        FesodSheet.write(out).head(List.of(List.of("数量"))).sheet("Sheet1")
+                .doWrite(List.of(List.of("1"), List.of("2"), List.of("三个")));
+        ShepherdExcelProperties props = new ShepherdExcelProperties();
+        props.setBatchSize(1);
+        List<QuantityDto> consumed = new ArrayList<>();
+
+        assertThatThrownBy(() -> new ExcelImporter(props, null).read(
+                new java.io.ByteArrayInputStream(out.toByteArray()), QuantityDto.class, consumed::addAll))
+                .hasFieldOrPropertyWithValue("errorCode", ExcelErrorCode.PARSE_FAILED);
+        assertThat(consumed).isEmpty();
+    }
+
+    /** 转存的临时文件不带后缀，格式仍要靠内容识别。 */
+    @Test
+    void csv_is_still_recognised() {
+        var file = new MockMultipartFile("file", "users.csv", "text/csv",
+                "姓名,部门\n张三,研发部\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        List<UserDto> consumed = new ArrayList<>();
+
+        importer(null).read(file, UserDto.class, consumed::addAll);
+
+        assertThat(consumed).extracting(UserDto::getName).containsExactly("张三");
     }
 }

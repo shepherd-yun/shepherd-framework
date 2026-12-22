@@ -1,7 +1,7 @@
 package com.shepherdyun.boot.excel;
 
-import cn.idev.excel.FastExcel;
-import cn.idev.excel.annotation.ExcelProperty;
+import org.apache.fesod.sheet.FesodSheet;
+import org.apache.fesod.sheet.annotation.ExcelProperty;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -15,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * 导入表头校验。
  *
- * <p>FastExcel 对具名列是按表头文字找列的，找不到就把该字段<b>静默丢掉</b>——整列读成 null，
+ * <p>Fesod 对具名列是按表头文字找列的，找不到就把该字段<b>静默丢掉</b>——整列读成 null，
  * 不报任何错。用户拿旧模板、或拿错模块的模板导入，结果就是「导入成功」但某列全空。
  * 所以按名字匹配的列缺一个就拒绝整份文件，而不是事后逐行报「xx 不能为空」让用户猜原因。
  */
@@ -59,7 +59,7 @@ class ImportHeadCheckTest {
 
     private static ByteArrayInputStream sheet(List<String> head, List<List<Object>> rows) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        FastExcel.write(out)
+        FesodSheet.write(out)
                 .head(head.stream().map(List::of).toList())
                 .sheet("Sheet1")
                 .doWrite(rows);

@@ -54,6 +54,18 @@ class AliyunObjectStorageTest {
         assertThat(ref.size()).isEqualTo(2);
     }
 
+    /** 必须走 SDK 的 File 入口：上传中途失败时它能重新打开文件重试，流不行。 */
+    @Test
+    void put_file_hands_the_file_itself_to_the_sdk(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        java.nio.file.Path file = java.nio.file.Files.writeString(dir.resolve("a.txt"), "hi");
+        PutObjectResult result = mock(PutObjectResult.class);
+        when(oss.putObject(eq("my-bucket"), eq("a/b.txt"), eq(file.toFile()), any(ObjectMetadata.class)))
+                .thenReturn(result);
+
+        assertThat(storage.put("/a/b.txt", file, "text/plain").size()).isEqualTo(2);
+    }
+
     @Test
     void exists_delegates_to_sdk_with_normalized_key() {
         when(oss.doesObjectExist("my-bucket", "a/b.txt")).thenReturn(true);

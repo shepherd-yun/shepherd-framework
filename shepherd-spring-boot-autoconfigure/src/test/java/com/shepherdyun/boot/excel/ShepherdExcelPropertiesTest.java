@@ -24,6 +24,10 @@ class ShepherdExcelPropertiesTest {
         assertThat(p.getTemplate().getHiddenSheetName()).isEqualTo("__options");
 
         assertThat(p.getTask().getTtl()).isEqualTo(Duration.ofHours(24));
+        assertThat(p.getTask().getConcurrency()).isEqualTo(4);
+        assertThat(p.getTask().getQueueCapacity()).isEqualTo(100);
+        assertThat(p.getTask().getShutdownTimeout()).isEqualTo(Duration.ofSeconds(20));
+        assertThat(p.getTask().getHeartbeatTimeout()).isEqualTo(Duration.ofSeconds(60));
         assertThat(p.getTask().isEndpointEnabled()).isTrue();
         assertThat(p.getTask().getEndpointPath()).isEqualTo("/excel/tasks");
     }

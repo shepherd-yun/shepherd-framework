@@ -1,8 +1,8 @@
 package com.shepherdyun.boot.excel;
 
-import cn.idev.excel.ExcelWriter;
-import cn.idev.excel.FastExcel;
-import cn.idev.excel.write.metadata.WriteSheet;
+import org.apache.fesod.sheet.ExcelWriter;
+import org.apache.fesod.sheet.FesodSheet;
+import org.apache.fesod.sheet.write.metadata.WriteSheet;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.net.URLEncoder;
@@ -38,11 +38,11 @@ public final class ExcelResponses {
         prepare(response, fileName);
         try {
             // autoCloseStream(false)：出错时流还开着才能 reset 回落成 JSON
-            ExcelWriter writer = FastExcel.write(response.getOutputStream(), head)
+            ExcelWriter writer = FesodSheet.write(response.getOutputStream(), head)
                     .autoCloseStream(false)
                     .build();
             try {
-                WriteSheet sheet = FastExcel.writerSheet("Sheet1").build();
+                WriteSheet sheet = FesodSheet.writerSheet("Sheet1").build();
                 for (int pageNo = 1; ; pageNo++) {
                     List<T> page = pageFetcher.apply(pageNo);
                     if (page == null || page.isEmpty()) {
@@ -83,7 +83,7 @@ public final class ExcelResponses {
         int rows = options.rows() == ExcelTemplateOptions.ROWS_UNSET ? defaultRows : options.rows();
         prepare(response, fileName);
         try {
-            FastExcel.write(response.getOutputStream(), head)
+            FesodSheet.write(response.getOutputStream(), head)
                     .autoCloseStream(false)
                     .registerWriteHandler(new DropdownSheetWriteHandler(
                             head, options.dropdowns(), rows, hiddenSheetName))
@@ -95,7 +95,7 @@ public final class ExcelResponses {
             throw ex;
         } catch (Exception ex) {
             reset(response);
-            // 下拉字段名写错时 FastExcel 会把 ExcelException 包进自己的异常，需拆出来保留 40007
+            // 下拉字段名写错时 Fesod 会把 ExcelException 包进自己的异常，需拆出来保留 40007
             if (ex.getCause() instanceof ExcelException wrapped) {
                 throw wrapped;
             }

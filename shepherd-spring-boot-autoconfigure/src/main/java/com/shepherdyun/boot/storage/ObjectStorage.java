@@ -2,8 +2,11 @@ package com.shepherdyun.boot.storage;
 
 import org.jspecify.annotations.Nullable;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 
 /**
@@ -16,6 +19,20 @@ public interface ObjectStorage {
     ObjectRef put(String key, InputStream in, long size, @Nullable String contentType);
 
     ObjectRef put(String key, byte[] bytes, @Nullable String contentType);
+
+    /**
+     * 从本地文件上传，大文件用它而不是读成 byte[]。
+     *
+     * <p>内置实现都改用 SDK 的文件入口：上传中途失败时 SDK 能重新打开文件重试，
+     * 而普通流读过就回不去。默认实现只是兜底，让下游已有的自定义实现不必跟着改。
+     */
+    default ObjectRef put(String key, Path file, @Nullable String contentType) {
+        try (InputStream in = Files.newInputStream(file)) {
+            return put(key, in, Files.size(file), contentType);
+        } catch (IOException e) {
+            throw new StorageException(StorageErrorCode.UPLOAD_FAILED, "读取待上传文件失败：" + key, e);
+        }
+    }
 
     /** 调用方负责关闭返回的流。 */
     InputStream get(String key);

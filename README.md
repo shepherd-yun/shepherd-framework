@@ -27,6 +27,11 @@
 > **从 0.4.x 升级**：0.5.0 起 groupId 由 `com.shepherd` 改为 `com.shepherdyun`，Java 包由 `com.shepherd.boot` 改为 `com.shepherdyun.boot`。下游需要同时改 pom 坐标与 import（`com.shepherd.boot.` 全局替换为 `com.shepherdyun.boot.` 即可），并删掉原先为 GitHub Packages 声明的 `<repository>` 与 settings.xml 里的 `github` server。0.4.x 及更早版本仍留在 GitHub Packages，不会迁到 Central。另外，`shepherd-parent` 不再声明 `distributionManagement`：以前继承它的业务项目会顺带拿到一个指向本框架 GitHub Packages 的发布地址，现在业务项目要 `mvn deploy` 需自行声明。
 
 > **从 0.7.0 及更早版本升级**：`shepherd-common-mybatis` 已并入 `shepherd-spring-boot-autoconfigure`，包名不变。使用 `shepherd-spring-boot-starter-mybatis` 的项目无需改动；直接声明过该制品的，改为引用这个 starter。
+>
+> **Excel 底层从 FastExcel 1.3.0 换成 Apache Fesod 2.1.0**（FastExcel 捐给 Apache 后的新名字，旧坐标已不再更新），用到 Excel 的项目需要改代码：
+> - import 前缀 `cn.idev.excel` 改为 `org.apache.fesod.sheet`，例如 `org.apache.fesod.sheet.annotation.ExcelProperty`；直接用过 `FastExcel` 入口类的改为 `FesodSheet`。官方提供 [OpenRewrite 脚本](https://fesod.apache.org/docs/migration/from-fastexcel/)批量替换。
+> - 导出 DTO 里有 `java.net.URL` 图片字段的注意：为修复 SSRF 漏洞，2.1.0 默认不再抓取远程图片，需要时显式配置域名白名单。
+> - 异步导入导出改用专用线程池，不再占用 `applicationTaskExecutor`；任务过多时提交会抛 `42901`。
 
 制品在 Maven Central，**不需要声明仓库、不需要任何凭证**；国内的阿里云等公共镜像也会同步 Central。
 然后二选一：
@@ -94,7 +99,7 @@
 </dependencies>
 ```
 
-两种方式下，`<dependencies>` 里都**不写任何第三方版本号**——按需要的能力挑选 starter（对象存储用 `shepherd-spring-boot-starter-oss`，Excel 用 `shepherd-spring-boot-starter-excel`），每个 starter 已经把自己需要的重型依赖（含 Redis、jjwt、MyBatis-Plus、AWS SDK、FastExcel 等）作为**非 optional 的普通依赖**传递给下游，版本由 BOM 统一钉住，下游 pom 里唯一出现的 `<version>` 就是自身的版本号与继承/import 的 shepherd 版本号。
+两种方式下，`<dependencies>` 里都**不写任何第三方版本号**——按需要的能力挑选 starter（对象存储用 `shepherd-spring-boot-starter-oss`，Excel 用 `shepherd-spring-boot-starter-excel`），每个 starter 已经把自己需要的重型依赖（含 Redis、jjwt、MyBatis-Plus、AWS SDK、Fesod 等）作为**非 optional 的普通依赖**传递给下游，版本由 BOM 统一钉住，下游 pom 里唯一出现的 `<version>` 就是自身的版本号与继承/import 的 shepherd 版本号。
 
 ## 配置项
 
@@ -254,6 +259,10 @@ Starter 会把这些 Bean 按 `@Order` 排好，**分页插件固定放在最后
 | `shepherd.excel.template.default-rows` | `500` | 模板下拉生效行数。不对整列加有效性——会明显拖累文件体积与 Excel 打开速度 |
 | `shepherd.excel.template.hidden-sheet-name` | `__options` | 超长/含逗号选项的承载 sheet |
 | `shepherd.excel.task.ttl` | `24h` | 任务记录在 Redis 的存活时长 |
+| `shepherd.excel.task.concurrency` | `4` | 单实例同时执行的导入导出任务数 |
+| `shepherd.excel.task.queue-capacity` | `100` | 排队任务数上限，超出时提交抛 `42901`；`0` 表示不排队 |
+| `shepherd.excel.task.shutdown-timeout` | `20s` | 停机时等待执行中任务收尾的时长，不要超过 `spring.lifecycle.timeout-per-shutdown-phase`（默认 30s） |
+| `shepherd.excel.task.heartbeat-timeout` | `60s` | 任务心跳有效期，执行实例失联超过它，任务按已中断返回 |
 | `shepherd.excel.task.endpoint-enabled` | `true` | 是否注册内置的任务查询端点 |
 | `shepherd.excel.task.endpoint-path` | `/excel/tasks` | 任务查询端点路径 |
 
@@ -359,7 +368,7 @@ Redis 不在 classpath 或没有 `StringRedisTemplate` Bean 时**静默不装配
 > 3. **大导出一旦开始 flush 就无法回落成 JSON 错误。** `response.reset()` 只在
 >    尚未 flush 时有效——这是流式导出的固有代价。
 
-DTO 直接用 FastExcel 的 `@ExcelProperty`，Starter 不另造一套注解。
+DTO 直接用 Fesod 的 `@ExcelProperty`，Starter 不另造一套注解。
 
 同步与异步是两套独立 API，**Starter 不做自动分叉**：自动分叉会让同一接口有时返回
 xlsx 流、有时返回 `Result<taskId>` JSON，与「响应恒为 `Result`、HTTP 恒 200」的契约冲突。
@@ -380,6 +389,18 @@ public void exportOrders(HttpServletResponse response) {
             pageNo -> service.page(pageNo, 1000));
 }
 ```
+
+数据量大（几万行以上）时别用页码，改用游标：`LIMIT offset, size` 越往后越慢，导出期间有增删还会漏行或重行。
+
+```java
+// last 是上一页最后一行，首页为 null；同步、异步导出都能用
+ExcelPages.byCursor(last -> mapper.selectList(Wrappers.<Order>lambdaQuery()
+        .gt(last != null, Order::getId, last == null ? null : last.getId())
+        .orderByAsc(Order::getId).last("LIMIT 1000")))
+```
+
+`byCursor` 的返回值记着读到哪一行，每次导出都要新建，不能存成常量共用。游标列必须唯一且与排序一致；
+不想导出这一列就在 DTO 上标 `@ExcelIgnore`。
 
 导出方法签名是 `void` + `HttpServletResponse`，Spring 会置 `requestHandled=true`，
 根本不进入 `ResponseBodyAdvice`——因此**不需要**标 `@NoResultWrap`。
@@ -418,18 +439,22 @@ ExcelImportResult<UserImportDto> r =
         excelImporter.read(file, UserImportDto.class, batch -> service.saveBatch(batch));
 ```
 
-逐行流程：FastExcel 解析成 DTO → jakarta validation 校验 → 通过的进批次缓冲，
+逐行流程：Fesod 解析成 DTO → jakarta validation 校验 → 通过的进批次缓冲，
 满 `batch-size` 触发一次 `Consumer<List<T>>`；不通过的记 `ExcelRowError(rowNum, column, message)`，
 **不进批次**。`rowNum` 是 1-based 的 Excel 行号（表头第 1 行，首条数据第 2 行），
 直接对应用户在 Excel 里看到的行号。
+
+**先整份检查，再入库。** 文件会被解析两遍：第一遍只检查表头、行数上限和单元格类型，任何一项不过就整份拒绝，
+一行都不会进回调；第二遍才分批回调。批次是边读边提交的，若读到超限那一行才报错，前面的批次已经入库，
+用户拆分重传就会重复导入。代价是解析耗时约翻倍，通常仍远小于写库耗时。
 
 回调自身抛异常时，**该批全部计入失败并记录原因，解析继续**——单批写库失败不该让用户
 丢掉整个文件的解析结果。
 
 **表头先校验，不一致就整份拒绝**（`40004`，任何一行都不会进回调），报错会列出具体差异，
 例如 `表头与模板不一致（缺少列：中文名称；多出列：中文名），请下载最新模板`。之所以必须校验：
-FastExcel 对只写了表头名的列是按文字找列的，找不到就把这个字段**静默丢掉**，整列读成 null，
-用户拿旧模板导入看到的是「导入成功」加一整列空值。规则与 FastExcel 的列映射方式对齐：
+Fesod 对只写了表头名的列是按文字找列的，找不到就把这个字段**静默丢掉**，整列读成 null，
+用户拿旧模板导入看到的是「导入成功」加一整列空值。规则与 Fesod 的列映射方式对齐：
 
 | DTO 写法 | 校验方式 |
 |---|---|
@@ -478,15 +503,20 @@ String taskId = asyncExcel.submitImport(file, UserImportDto.class,
 因此执行中 `total` 为 `-1`。进度写入失败只记日志，不中断导入。
 `ownerId` 与 `resultKey` 刻意不在 VO 里：前者泄露他人标识，后者泄露存储布局。
 
-`submitImport` 在返回前就把 `MultipartFile` 的内容读出来——请求结束后临时文件会被清理，
-异步线程再读就是空的。
+`submitImport` 在返回前就把 `MultipartFile` 转存到临时文件——请求结束后原文件会被清理，
+异步线程再读就是空的。导出结果同样先写临时文件再上传，文件内容不进堆；临时文件在任务结束时删除，
+因此 `java.io.tmpdir` 要留够空间（排队中的导入文件也在里面）。
 
 任务查询按 `ownerId`（提交时的 Spring Security principal name）判定归属，
 **不匹配时返回 `40402 任务不存在` 而非 403**：403 等于确认「该 id 存在但不属于你」，
 给了枚举探测的确认信号。
 
-执行提交给 Boot 的 `applicationTaskExecutor`，其上挂着 `MdcTaskDecorator`，
-因此异步任务的日志带得上 traceId。
+任务跑在专用线程池 `ExcelTaskExecutor` 上，不占用业务 `@Async` 的线程；其上挂着 `MdcTaskDecorator`，
+因此日志带得上 traceId。队列满时提交抛 `42901`，任务同时记为 `FAILED`。
+
+**服务重启时任务不会续跑**（取数和入库逻辑是内存里的 lambda，没法恢复）。停机会等执行中的任务收尾，
+放弃排队中的。没跑完的任务在心跳过期后按 `FAILED` 返回，`errorMessage` 说明已中断；
+导入若已开始执行，前面的批次可能已入库，**入库逻辑应靠唯一键保证重复导入不出错**。
 
 ### 异步的前置与 fail-fast
 
@@ -495,7 +525,8 @@ String taskId = asyncExcel.submitImport(file, UserImportDto.class,
 并指明缺什么**，不同于 `@RepeatSubmit` 缺依赖时的静默失效。只用同步导入导出则不受影响。
 
 任务记录存 Redis（key `shepherd:excel:task:{id}`，TTL 取 `shepherd.excel.task.ttl`），
-到期即清理——Redis 丢数时重导一次即可。要持久化就声明自己的 `ExcelTaskStore` Bean 覆盖默认实现。
+到期即清理——Redis 丢数时重导一次即可。要持久化就声明自己的 `ExcelTaskStore` Bean 覆盖默认实现；
+其中 `heartbeat` / `isAlive` 有默认实现，不覆盖则不做中断判定，任务会一直停在重启前的状态。
 
 内置的任务查询端点是 Starter 首个内置 controller，属基础设施端点、不含业务模型；
 设 `shepherd.excel.task.endpoint-enabled=false` 可完全关闭，由下游自行实现。
@@ -544,6 +575,7 @@ String taskId = asyncExcel.submitImport(file, UserImportDto.class,
 | `41300` | 上传文件过大 | Starter |
 | `41301` | 导入行数超出 `shepherd.excel.max-rows` | Starter |
 | `42900` | 请求过于频繁 | Starter |
+| `42901` | 导入导出任务过多（队列已满） | Starter |
 | `50000` | 系统繁忙，请稍后再试 | Starter |
 | `50001~50004` | 存储上传 / 下载 / 删除 / 预签名失败 | Starter |
 | `50005` | Excel 解析失败 | Starter |

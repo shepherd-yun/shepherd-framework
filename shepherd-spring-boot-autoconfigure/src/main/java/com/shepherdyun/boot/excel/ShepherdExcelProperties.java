@@ -53,6 +53,18 @@ public class ShepherdExcelProperties {
         /** 导出文件本就是临时产物，TTL 语义吻合。 */
         private Duration ttl = Duration.ofHours(24);
 
+        /** 单实例同时执行的导入导出任务数，不与业务的 @Async 任务共用线程。 */
+        private int concurrency = 4;
+
+        /** 排队任务数上限，超出时提交直接抛 42901；0 表示不排队。 */
+        private int queueCapacity = 100;
+
+        /** 停机时等待执行中任务收尾的时长；排队中的任务不等，直接放弃。 */
+        private Duration shutdownTimeout = Duration.ofSeconds(20);
+
+        /** 任务心跳的有效期。执行实例失联超过它，查询时任务按已中断（FAILED）返回。 */
+        private Duration heartbeatTimeout = Duration.ofSeconds(60);
+
         private boolean endpointEnabled = true;
 
         private String endpointPath = "/excel/tasks";

@@ -1,7 +1,7 @@
 package com.shepherdyun.boot.excel;
 
-import cn.idev.excel.FastExcel;
-import cn.idev.excel.annotation.ExcelProperty;
+import org.apache.fesod.sheet.FesodSheet;
+import org.apache.fesod.sheet.annotation.ExcelProperty;
 import org.apache.poi.ss.usermodel.DataValidation;
 import org.apache.poi.ss.usermodel.DataValidationConstraint;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -29,7 +29,7 @@ class DropdownSheetWriteHandlerTest {
     /** 走完整写入链路拿到真实的 xlsx 字节，再用 POI 读回来断言——只有这样才能验到 Excel 实际看到的东西。 */
     private Workbook writeTemplate(Map<String, List<String>> dropdowns, int rows) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        FastExcel.write(out, Head.class)
+        FesodSheet.write(out, Head.class)
                 .registerWriteHandler(new DropdownSheetWriteHandler(Head.class, dropdowns, rows, "__options"))
                 .sheet("模板")
                 .doWrite(List.of());

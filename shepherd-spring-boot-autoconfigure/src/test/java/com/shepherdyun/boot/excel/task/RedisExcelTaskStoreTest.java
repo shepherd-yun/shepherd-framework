@@ -78,4 +78,14 @@ class RedisExcelTaskStoreTest {
 
         assertThat(store.find("EX1")).isEmpty();
     }
+
+    @Test
+    void heartbeat_lives_under_its_own_expiring_key() {
+        store.heartbeat("EX1", Duration.ofSeconds(60));
+        verify(ops).set("shepherd:excel:task-alive:EX1", "1", Duration.ofSeconds(60));
+
+        assertThat(store.isAlive("EX1")).isFalse();
+        when(redis.hasKey("shepherd:excel:task-alive:EX1")).thenReturn(true);
+        assertThat(store.isAlive("EX1")).isTrue();
+    }
 }

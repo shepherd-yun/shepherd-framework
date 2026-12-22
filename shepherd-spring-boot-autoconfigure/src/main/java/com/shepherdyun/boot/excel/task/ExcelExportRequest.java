@@ -6,7 +6,8 @@ import java.util.function.IntFunction;
 /**
  * 异步导出请求。
  *
- * @param pageFetcher 入参为 1-based 页码，返回空 List 即终止——保证内存恒定
+ * @param pageFetcher 入参为 1-based 页码，返回空 List 即终止——保证内存恒定；
+ *                    大表用 {@link com.shepherdyun.boot.excel.ExcelPages#byCursor} 避免深分页
  */
 public record ExcelExportRequest<T>(String fileName, Class<T> head, IntFunction<List<T>> pageFetcher) {
 

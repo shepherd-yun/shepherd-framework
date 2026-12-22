@@ -14,6 +14,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,13 +38,22 @@ public class S3ObjectStorage implements ObjectStorage {
 
     @Override
     public ObjectRef put(String key, InputStream in, long size, @Nullable String contentType) {
+        return put(key, RequestBody.fromInputStream(in, size), size, contentType);
+    }
+
+    @Override
+    public ObjectRef put(String key, Path file, @Nullable String contentType) {
+        return put(key, RequestBody.fromFile(file), file.toFile().length(), contentType);
+    }
+
+    private ObjectRef put(String key, RequestBody body, long size, @Nullable String contentType) {
         String k = ObjectKeys.normalize(key);
         try {
             PutObjectRequest.Builder req = PutObjectRequest.builder().bucket(bucket()).key(k);
             if (contentType != null) {
                 req.contentType(contentType);
             }
-            PutObjectResponse res = client.putObject(req.build(), RequestBody.fromInputStream(in, size));
+            PutObjectResponse res = client.putObject(req.build(), body);
             return new ObjectRef(bucket(), k, res.eTag(), size);
         } catch (SdkException e) {
             throw new StorageException(StorageErrorCode.UPLOAD_FAILED, "上传失败：" + k, e);

@@ -16,6 +16,7 @@ public enum ExcelErrorCode implements ErrorCode {
     UNKNOWN_TEMPLATE_FIELD(40007, "模板下拉指定的字段名不存在"),
     TASK_NOT_FOUND(40402, "任务不存在"),
     TOO_MANY_ROWS(41301, "导入行数超出上限"),
+    TOO_MANY_TASKS(42901, "导入导出任务过多，请稍后再试"),
     PARSE_FAILED(50005, "Excel 解析失败"),
     WRITE_FAILED(50006, "Excel 生成失败");
 

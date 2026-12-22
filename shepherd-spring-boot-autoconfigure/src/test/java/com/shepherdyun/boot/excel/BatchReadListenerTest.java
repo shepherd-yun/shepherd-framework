@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class BatchReadListenerTest {
 
     /** 传 null 的 AnalysisContext：本类的逻辑不读 context，构造真实 context 只会增加噪音。 */
-    private static final cn.idev.excel.context.AnalysisContext NO_CONTEXT = null;
+    private static final org.apache.fesod.sheet.context.AnalysisContext NO_CONTEXT = null;
 
     private static final java.util.function.LongConsumer NO_PROGRESS = processed -> { };
 

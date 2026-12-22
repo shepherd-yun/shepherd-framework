@@ -1,6 +1,6 @@
 package com.shepherdyun.boot.excel;
 
-import cn.idev.excel.annotation.ExcelProperty;
+import org.apache.fesod.sheet.annotation.ExcelProperty;
 import com.shepherdyun.boot.web.ShepherdWebProperties;
 import com.shepherdyun.boot.web.advice.ResultBodyAdvice;
 import jakarta.servlet.http.HttpServletResponse;

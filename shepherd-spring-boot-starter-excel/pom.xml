@@ -27,8 +27,8 @@
             <artifactId>shepherd-spring-boot-autoconfigure</artifactId>
         </dependency>
         <dependency>
-            <groupId>cn.idev.excel</groupId>
-            <artifactId>fastexcel</artifactId>
+            <groupId>org.apache.fesod</groupId>
+            <artifactId>fesod-sheet</artifactId>
         </dependency>
         <!-- 异步任务态存 Redis；同步导入导出不需要，但异步层缺它会 fail-fast -->
         <dependency>

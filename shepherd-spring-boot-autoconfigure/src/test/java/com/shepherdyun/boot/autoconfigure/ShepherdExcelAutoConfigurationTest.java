@@ -1,12 +1,13 @@
 package com.shepherdyun.boot.autoconfigure;
 
-import cn.idev.excel.annotation.ExcelProperty;
+import org.apache.fesod.sheet.annotation.ExcelProperty;
 import com.shepherdyun.boot.excel.ExcelImporter;
 import com.shepherdyun.boot.excel.ExcelTemplateOptions;
 import com.shepherdyun.boot.excel.ExcelTemplateWriter;
 import com.shepherdyun.boot.excel.task.AsyncExcelService;
 import com.shepherdyun.boot.excel.task.ExcelTask;
 import com.shepherdyun.boot.excel.task.ExcelTaskController;
+import com.shepherdyun.boot.excel.task.ExcelTaskExecutor;
 import com.shepherdyun.boot.excel.task.ExcelTaskStore;
 import com.shepherdyun.boot.excel.task.RedisExcelTaskStore;
 import com.shepherdyun.boot.serialno.SerialNoGenerator;
@@ -15,6 +16,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
@@ -173,5 +175,17 @@ class ShepherdExcelAutoConfigurationTest {
                 .withUserConfiguration(SerialNoMissing.class)
                 .run(context -> assertThat(context).getFailure()
                         .hasStackTraceContaining("SerialNoGenerator"));
+    }
+
+    /** 专用线程池若是 Executor 类型的 Bean，Boot 会让位，下游 @Async 的默认线程池就没了。 */
+    @Test
+    void the_dedicated_pool_does_not_displace_boots_task_executor() {
+        runner.withPropertyValues("shepherd.excel.enabled=true")
+                .withConfiguration(AutoConfigurations.of(TaskExecutionAutoConfiguration.class))
+                .withUserConfiguration(AsyncDepsPresent.class)
+                .run(context -> {
+                    assertThat(context).hasSingleBean(ExcelTaskExecutor.class);
+                    assertThat(context).hasBean("applicationTaskExecutor");
+                });
     }
 }

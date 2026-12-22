@@ -1,19 +1,18 @@
 package com.shepherdyun.boot.autoconfigure;
 
-import cn.idev.excel.FastExcel;
+import org.apache.fesod.sheet.FesodSheet;
 import com.shepherdyun.boot.excel.ExcelImporter;
 import com.shepherdyun.boot.excel.ExcelTemplateWriter;
 import com.shepherdyun.boot.excel.ShepherdExcelProperties;
 import com.shepherdyun.boot.excel.task.AsyncExcelService;
 import com.shepherdyun.boot.excel.task.ExcelTaskController;
+import com.shepherdyun.boot.excel.task.ExcelTaskExecutor;
 import com.shepherdyun.boot.excel.task.ExcelTaskStore;
 import com.shepherdyun.boot.excel.task.RedisExcelTaskStore;
 import com.shepherdyun.boot.serialno.SerialNoGenerator;
 import com.shepherdyun.boot.storage.ObjectStorage;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Validator;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -23,13 +22,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.task.AsyncTaskExecutor;
-import org.springframework.core.task.SimpleAsyncTaskExecutor;
+import org.springframework.core.task.TaskDecorator;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.util.concurrent.Executor;
 
 /**
  * Excel 导入导出装配。
@@ -42,7 +39,7 @@ import java.util.concurrent.Executor;
  * 都会在启动时 fail-fast 并指明缺什么，而不是像静默失效那样留到运行时才炸。
  */
 @AutoConfiguration
-@ConditionalOnClass(FastExcel.class)
+@ConditionalOnClass(FesodSheet.class)
 @ConditionalOnProperty(prefix = "shepherd.excel", name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(ShepherdExcelProperties.class)
 public class ShepherdExcelAutoConfiguration {
@@ -68,8 +65,6 @@ public class ShepherdExcelAutoConfiguration {
     @ConditionalOnBean(StringRedisTemplate.class)
     static class AsyncConfiguration {
 
-        private static final Logger log = LoggerFactory.getLogger(AsyncConfiguration.class);
-
         @Bean
         @ConditionalOnMissingBean(ExcelTaskStore.class)
         ExcelTaskStore redisExcelTaskStore(StringRedisTemplate redis,
@@ -86,7 +81,7 @@ public class ShepherdExcelAutoConfiguration {
                                             ObjectProvider<SerialNoGenerator> serialNo,
                                             ExcelImporter importer,
                                             ShepherdExcelProperties properties,
-                                            ObjectProvider<AsyncTaskExecutor> taskExecutor) {
+                                            ExcelTaskExecutor taskExecutor) {
             ObjectStorage objectStorage = storage.getIfAvailable();
             if (objectStorage == null) {
                 throw new IllegalStateException(
@@ -101,21 +96,20 @@ public class ShepherdExcelAutoConfiguration {
                         + "请确认 shepherd.serial-no 未被关闭，且 spring-boot-starter-data-redis 在 classpath 上。");
             }
             return new AsyncExcelService(store, objectStorage, generator, importer, properties,
-                    resolveExecutor(taskExecutor));
+                    taskExecutor::execute);
         }
 
         /**
-         * 优先用 Boot 的 applicationTaskExecutor——MdcTaskDecorator 挂在它上面，traceId 才透传得过去。
-         * 取不到唯一的一个时回落成独立线程池，并明确告知 traceId 会断。
+         * 专用线程池：Boot 的 applicationTaskExecutor 默认 8 线程 + 无界队列，几个大导出就能
+         * 占满它，把业务的 @Async 任务全堵在后面。
+         *
+         * <p>TaskDecorator 与 Boot 一样取唯一的一个，traceId 靠它透传。
          */
-        private static Executor resolveExecutor(ObjectProvider<AsyncTaskExecutor> taskExecutor) {
-            AsyncTaskExecutor executor = taskExecutor.getIfUnique();
-            if (executor != null) {
-                return executor;
-            }
-            log.warn("容器中没有唯一的 AsyncTaskExecutor，Excel 异步任务回落到独立线程池，"
-                    + "日志将不带 traceId；如需透传请保留 Boot 的 applicationTaskExecutor。");
-            return new SimpleAsyncTaskExecutor("shepherd-excel-");
+        @Bean
+        @ConditionalOnMissingBean
+        ExcelTaskExecutor excelTaskExecutor(ShepherdExcelProperties properties,
+                                            ObjectProvider<TaskDecorator> decorator) {
+            return new ExcelTaskExecutor(properties.getTask(), decorator.getIfUnique());
         }
 
         @Bean
