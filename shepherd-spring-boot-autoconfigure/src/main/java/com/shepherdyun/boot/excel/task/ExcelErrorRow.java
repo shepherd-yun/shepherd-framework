@@ -1,5 +1,6 @@
-package com.shepherdyun.boot.excel;
+package com.shepherdyun.boot.excel.task;
 
+import com.shepherdyun.boot.excel.ExcelRowError;
 import cn.idev.excel.annotation.ExcelProperty;
 
 /**

@@ -1,5 +1,6 @@
-package com.shepherdyun.boot.excel;
+package com.shepherdyun.boot.excel.task;
 
+import com.shepherdyun.boot.excel.ShepherdExcelProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;

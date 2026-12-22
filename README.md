@@ -248,7 +248,7 @@ Starter 会把这些 Bean 按 `@Order` 排好，**分页插件固定放在最后
 | `shepherd.excel.max-rows` | `100000` | 导入行数硬上限，超出抛 `41301` |
 | `shepherd.excel.batch-size` | `500` | 分批回调大小 |
 | `shepherd.excel.async-threshold-rows` | `5000` | **仅作建议值暴露**，Starter 自身不据此分叉；同步/异步由业务方显式选 |
-| `shepherd.excel.inline-error-limit` | `200` | 错误行超过此数则落文件并截断 `errors` |
+| `shepherd.excel.inline-error-limit` | `200` | 导入结果 `errors` 的条数上限，超过则截断；异步导入的错误文件不受此限，始终是全量 |
 | `shepherd.excel.export-key-prefix` | `excel/export/` | 异步导出结果的对象存储路径前缀 |
 | `shepherd.excel.error-key-prefix` | `excel/error/` | 错误行 Excel 的路径前缀 |
 | `shepherd.excel.template.default-rows` | `500` | 模板下拉生效行数。不对整列加有效性——会明显拖累文件体积与 Excel 打开速度 |
@@ -388,9 +388,11 @@ public void exportOrders(HttpServletResponse response) {
 ### 导入模板（运行时下拉）
 
 ```java
+private final ExcelTemplateWriter excelTemplateWriter;   // 注入
+
 @GetMapping("/users/import-template")
 public void template(HttpServletResponse response) {
-    ExcelResponses.writeTemplate(response, "用户导入模板.xlsx", UserImportDto.class,
+    excelTemplateWriter.write(response, "用户导入模板.xlsx", UserImportDto.class,
             ExcelTemplateOptions.builder()
                     .dropdown("deptName", deptService.listNames())   // 按 DTO 字段名，不是列索引
                     .dropdown("status", List.of("启用", "停用"))
@@ -404,6 +406,8 @@ public void template(HttpServletResponse response) {
 - **约束类型自动切换**：选项拼接后 ≤255 字符且不含逗号时走内联约束；否则自动写入隐藏 sheet
   并改用公式约束。这两个坑（超 255 字符 / 选项含逗号）的表现都是「文件能下载，Excel 打开报已损坏
   或选项被拆开」，所以由 Starter 兜住，业务方无感。
+- `shepherd.excel.template.*` 只对注入的 `ExcelTemplateWriter` 生效。静态的 `ExcelResponses.writeTemplate`
+  读不到配置，未显式传参时固定用内置默认值（500 行 / `__options`）。
 - `rows` 未设时回落到 `shepherd.excel.template.default-rows`；超出该行数的行仍可填写，只是没有下拉约束。
   不对整列（1048575 行）加有效性——会明显拖累文件体积与 Excel 打开速度。
 
@@ -440,15 +444,21 @@ FastExcel 对只写了表头名的列是按文字找列的，找不到就把这�
 record ExcelImportResult<T>(
         long total,                        // 解析到的数据行数（不含表头）
         long succeeded,
-        long failed,
+        long failed,                       // 失败行数；一行可能有多条错误，不等于 errors 条数
         List<ExcelRowError> errors,        // 超过 inline-error-limit 时截断
         boolean errorsTruncated,
         @Nullable String errorFileKey)     // 错误行 Excel 的 object key（同步导入恒为 null）
 ```
 
+需要中间进度或未截断的全部错误时，用带 `ExcelImportObserver` 的重载
+`excelImporter.read(inputStream, head, consumer, observer)`。
+
 不提供「一行代码把整表读成 List」的便捷方法——那是 OOM 诱饵。
 
 ### 异步导入导出
+
+异步相关类型（`AsyncExcelService`、`ExcelExportRequest`、`ExcelTaskStore`、`ExcelTaskVo` 等）在
+`com.shepherdyun.boot.excel.task` 包，0.7.0 及以前在 `com.shepherdyun.boot.excel`，升级时需改 import。
 
 ```java
 String taskId = asyncExcel.submitExport(ExcelExportRequest.<OrderVo>builder()
@@ -463,7 +473,9 @@ String taskId = asyncExcel.submitImport(file, UserImportDto.class,
 
 `ExcelTaskVo` 含 `status`（`PENDING` / `RUNNING` / `SUCCEEDED` / `FAILED`）、`processed` / `total`
 进度，以及完成后的 `downloadUrl`——导出任务指向结果文件，导入任务指向错误行 Excel
-（无错误行时为 `null`），形成「下载错误行 → 改完重传」的闭环。
+（无错误行时为 `null`），形成「下载错误行 → 改完重传」的闭环。错误行 Excel 是全量的，不受 `inline-error-limit` 截断。
+导入开始执行即转为 `RUNNING`，每读满 `batch-size` 行更新一次 `processed`；流式解析读完才知道总数，
+因此执行中 `total` 为 `-1`。进度写入失败只记日志，不中断导入。
 `ownerId` 与 `resultKey` 刻意不在 VO 里：前者泄露他人标识，后者泄露存储布局。
 
 `submitImport` 在返回前就把 `MultipartFile` 的内容读出来——请求结束后临时文件会被清理，

@@ -94,6 +94,44 @@ class ExcelImporterTest {
         }
     }
 
+    public static class StrictDto {
+        @ExcelProperty("姓名")
+        @NotBlank(message = "姓名不能为空")
+        private String name;
+
+        @ExcelProperty("部门")
+        @NotBlank(message = "部门不能为空")
+        private String deptName;
+
+        @ExcelProperty("备注")
+        private String remark;
+
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public String getDeptName() { return deptName; }
+        public void setDeptName(String deptName) { this.deptName = deptName; }
+        public String getRemark() { return remark; }
+        public void setRemark(String remark) { this.remark = remark; }
+    }
+
+    /** failed 数的是行不是错误条数，否则一行错两个字段时 succeeded + failed 会大于 total。 */
+    @Test
+    void a_row_with_several_violations_counts_as_one_failed_row() {
+        StrictDto bad = new StrictDto();
+        bad.setRemark("姓名和部门都没填");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        FastExcel.write(out, StrictDto.class).sheet("Sheet1").doWrite(List.of(bad));
+
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            ExcelImportResult<StrictDto> r = importer(factory.getValidator()).read(
+                    new java.io.ByteArrayInputStream(out.toByteArray()), StrictDto.class, b -> { });
+
+            assertThat(r.errors()).as("两个字段的原因都要告诉用户").hasSize(2);
+            assertThat(r.failed()).isEqualTo(1);
+            assertThat(r.succeeded() + r.failed()).isEqualTo(r.total());
+        }
+    }
+
     @Test
     void rejects_unsupported_extension_before_parsing() {
         var file = new MockMultipartFile("file", "users.pdf", "application/pdf", new byte[]{1, 2, 3});

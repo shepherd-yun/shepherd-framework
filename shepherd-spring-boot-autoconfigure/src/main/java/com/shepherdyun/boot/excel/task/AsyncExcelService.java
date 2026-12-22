@@ -1,8 +1,15 @@
-package com.shepherdyun.boot.excel;
+package com.shepherdyun.boot.excel.task;
 
 import cn.idev.excel.ExcelWriter;
 import cn.idev.excel.FastExcel;
 import cn.idev.excel.write.metadata.WriteSheet;
+import com.shepherdyun.boot.excel.ExcelErrorCode;
+import com.shepherdyun.boot.excel.ExcelException;
+import com.shepherdyun.boot.excel.ExcelImportObserver;
+import com.shepherdyun.boot.excel.ExcelImportResult;
+import com.shepherdyun.boot.excel.ExcelImporter;
+import com.shepherdyun.boot.excel.ExcelRowError;
+import com.shepherdyun.boot.excel.ShepherdExcelProperties;
 import com.shepherdyun.boot.serialno.SerialNoGenerator;
 import com.shepherdyun.boot.serialno.SerialNoRule;
 import com.shepherdyun.boot.storage.ObjectStorage;
@@ -12,6 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -109,13 +117,27 @@ public class AsyncExcelService {
 
     <T> void runImport(String taskId, byte[] bytes, Class<T> head, Consumer<List<T>> consumer) {
         try {
-            ExcelImportResult<T> result = importer.read(new ByteArrayInputStream(bytes), head, consumer);
+            reportImportProgress(taskId, 0);
+            // 错误文件必须用观察者给的全量错误：result.errors() 已按 inline-error-limit 截断
+            List<ExcelRowError> errors = new ArrayList<>();
+            ExcelImportResult<T> result = importer.read(new ByteArrayInputStream(bytes), head, consumer,
+                    new ExcelImportObserver() {
+                        @Override
+                        public void onProgress(long processed) {
+                            reportImportProgress(taskId, processed);
+                        }
+
+                        @Override
+                        public void onErrors(List<ExcelRowError> allErrors) {
+                            errors.addAll(allErrors);
+                        }
+                    });
             String errorKey = null;
-            if (!result.errors().isEmpty()) {
+            if (!errors.isEmpty()) {
                 errorKey = properties.getErrorKeyPrefix() + taskId + ".xlsx";
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 FastExcel.write(out, ExcelErrorRow.class).sheet("错误行")
-                        .doWrite(result.errors().stream().map(ExcelErrorRow::new).toList());
+                        .doWrite(errors.stream().map(ExcelErrorRow::new).toList());
                 storage.put(errorKey, out.toByteArray(), XLSX_CONTENT_TYPE);
             }
             String key = errorKey;
@@ -124,6 +146,15 @@ public class AsyncExcelService {
         } catch (Exception ex) {
             log.warn("Excel 导入任务 {} 失败", taskId, ex);
             store.find(taskId).ifPresent(t -> store.save(t.failed("导入失败：" + ex.getMessage())));
+        }
+    }
+
+    /** 进度只供展示，写失败不能中断导入——此前的批次已经提交，中断会留下导了一半的数据。 */
+    private void reportImportProgress(String taskId, long processed) {
+        try {
+            store.find(taskId).ifPresent(t -> store.save(t.withProgress(processed, -1)));
+        } catch (Exception ex) {
+            log.warn("Excel 导入任务 {} 更新进度失败，导入继续", taskId, ex);
         }
     }
 

@@ -1,6 +1,8 @@
-package com.shepherdyun.boot.excel;
+package com.shepherdyun.boot.excel.task;
 
 import cn.idev.excel.annotation.ExcelProperty;
+import com.shepherdyun.boot.excel.ExcelImporter;
+import com.shepherdyun.boot.excel.ShepherdExcelProperties;
 import com.shepherdyun.boot.serialno.SerialNoGenerator;
 import com.shepherdyun.boot.serialno.SerialNoRule;
 import com.shepherdyun.boot.storage.ObjectRef;
@@ -48,9 +50,13 @@ class AsyncExcelServiceTest {
     static class InMemoryStore implements ExcelTaskStore {
         final Map<String, ExcelTask> saved = new HashMap<>();
         final List<ExcelTaskStatus> statusTrail = new ArrayList<>();
+        boolean failOnProgress;
 
         @Override
         public void save(ExcelTask task) {
+            if (failOnProgress && task.status() == ExcelTaskStatus.RUNNING) {
+                throw new IllegalStateException("Redis 超时");
+            }
             saved.put(task.id(), task);
             statusTrail.add(task.status());
         }
@@ -77,6 +83,7 @@ class AsyncExcelServiceTest {
         }
     }
 
+    private final ShepherdExcelProperties props = new ShepherdExcelProperties();
     private InMemoryStore store;
     private ObjectStorage storage;
     private DeferredExecutor executor;
@@ -95,7 +102,6 @@ class AsyncExcelServiceTest {
         SerialNoGenerator serialNo = mock(SerialNoGenerator.class);
         when(serialNo.next(any(SerialNoRule.class))).thenReturn("EX202609130001");
 
-        ShepherdExcelProperties props = new ShepherdExcelProperties();
         service = new AsyncExcelService(store, storage, serialNo,
                 new ExcelImporter(props, null), props, executor);
     }
@@ -228,5 +234,64 @@ class AsyncExcelServiceTest {
                 .contains("写库唯一键冲突");
 
         assertThat(store.find(taskId).orElseThrow().resultKey()).isEqualTo(key.getValue());
+    }
+
+    private static MockMultipartFile upload(int rows) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        cn.idev.excel.FastExcel.write(out, Row.class).sheet("Sheet1").doWrite(
+                java.util.stream.IntStream.range(0, rows).mapToObj(i -> new Row("用户" + i)).toList());
+        return new MockMultipartFile("file", "users.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", out.toByteArray());
+    }
+
+    /** inline-error-limit 只约束接口返回体；错误文件被截断的话，用户改完重传仍会漏掉后面的错误行。 */
+    @Test
+    void the_error_workbook_keeps_every_error_beyond_the_inline_limit() throws Exception {
+        props.setInlineErrorLimit(2);
+
+        service.submitImport(upload(5), Row.class, batch -> {
+            throw new IllegalStateException("写库唯一键冲突");
+        }, "alice");
+        executor.runAll();
+
+        ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
+        verify(storage).put(anyString(), bytes.capture(), anyString());
+        try (var wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                new java.io.ByteArrayInputStream(bytes.getValue()))) {
+            assertThat(wb.getSheetAt(0).getLastRowNum()).as("表头 + 5 条错误行").isEqualTo(5);
+        }
+    }
+
+    @Test
+    void a_running_import_reports_its_progress() {
+        props.setBatchSize(2);
+        List<ExcelTask> seen = new ArrayList<>();
+
+        String taskId = service.submitImport(upload(5), Row.class,
+                batch -> seen.add(store.find("EX202609130001").orElseThrow()), "alice");
+        executor.runAll();
+
+        assertThat(seen).extracting(ExcelTask::status).containsOnly(ExcelTaskStatus.RUNNING);
+        assertThat(seen).as("每批入库时能看到此前各批的进度")
+                .extracting(ExcelTask::processed).containsExactly(0L, 2L, 4L);
+        assertThat(seen).as("流式解析，读完才知道总数").extracting(ExcelTask::total).containsOnly(-1L);
+
+        ExcelTask done = store.find(taskId).orElseThrow();
+        assertThat(done.processed()).isEqualTo(5);
+        assertThat(done.total()).isEqualTo(5);
+    }
+
+    /** 进度只是展示用：Redis 抖一下就中断的话，会留下已入库一半的数据。 */
+    @Test
+    void a_failing_progress_update_does_not_abort_the_import() {
+        props.setBatchSize(2);
+        store.failOnProgress = true;
+        List<Row> consumed = new ArrayList<>();
+
+        String taskId = service.submitImport(upload(5), Row.class, consumed::addAll, "alice");
+        executor.runAll();
+
+        assertThat(consumed).hasSize(5);
+        assertThat(store.find(taskId).orElseThrow().status()).isEqualTo(ExcelTaskStatus.SUCCEEDED);
     }
 }

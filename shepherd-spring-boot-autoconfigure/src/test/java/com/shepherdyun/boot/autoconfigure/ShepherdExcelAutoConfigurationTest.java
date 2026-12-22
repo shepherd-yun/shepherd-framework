@@ -1,21 +1,30 @@
 package com.shepherdyun.boot.autoconfigure;
 
-import com.shepherdyun.boot.excel.AsyncExcelService;
+import cn.idev.excel.annotation.ExcelProperty;
 import com.shepherdyun.boot.excel.ExcelImporter;
-import com.shepherdyun.boot.excel.ExcelTask;
-import com.shepherdyun.boot.excel.ExcelTaskController;
-import com.shepherdyun.boot.excel.ExcelTaskStore;
-import com.shepherdyun.boot.excel.RedisExcelTaskStore;
+import com.shepherdyun.boot.excel.ExcelTemplateOptions;
+import com.shepherdyun.boot.excel.ExcelTemplateWriter;
+import com.shepherdyun.boot.excel.task.AsyncExcelService;
+import com.shepherdyun.boot.excel.task.ExcelTask;
+import com.shepherdyun.boot.excel.task.ExcelTaskController;
+import com.shepherdyun.boot.excel.task.ExcelTaskStore;
+import com.shepherdyun.boot.excel.task.RedisExcelTaskStore;
 import com.shepherdyun.boot.serialno.SerialNoGenerator;
 import com.shepherdyun.boot.storage.ObjectStorage;
+import jakarta.servlet.http.HttpServletResponse;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.ByteArrayInputStream;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -76,6 +85,42 @@ class ShepherdExcelAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context).hasSingleBean(ExcelImporter.class);
                     assertThat(context).doesNotHaveBean(AsyncExcelService.class);
+                });
+    }
+
+    static class TemplateRow {
+        @ExcelProperty("部门") private String deptName;
+    }
+
+    /** 静态的 ExcelResponses 读不到配置，template.* 必须经由这个 Bean 才生效。 */
+    @Test
+    void template_writer_honours_the_configured_rows_and_hidden_sheet_name() {
+        runner.withPropertyValues("shepherd.excel.enabled=true",
+                        "shepherd.excel.template.default-rows=20",
+                        "shepherd.excel.template.hidden-sheet-name=dict")
+                .run(context -> {
+                    var response = new MockHttpServletResponse();
+                    // 选项含逗号，会落到隐藏 sheet
+                    context.getBean(ExcelTemplateWriter.class).write(response, "模板.xlsx", TemplateRow.class,
+                            ExcelTemplateOptions.builder().dropdown("deptName", List.of("北京,朝阳", "上海")).build());
+
+                    try (var wb = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
+                        var regions = wb.getSheetAt(0).getDataValidations().get(0)
+                                .getRegions().getCellRangeAddresses();
+                        assertThat(regions[0].getLastRow()).isEqualTo(20);
+                        assertThat(wb.getSheet("dict")).isNotNull();
+                    }
+                });
+    }
+
+    /** 签名里有 HttpServletResponse，非 servlet 应用（如批处理）只用导入时不能被它拖垮。 */
+    @Test
+    void template_writer_stands_down_without_the_servlet_api() {
+        runner.withPropertyValues("shepherd.excel.enabled=true")
+                .withClassLoader(new FilteredClassLoader(HttpServletResponse.class))
+                .run(context -> {
+                    assertThat(context).hasNotFailed().hasSingleBean(ExcelImporter.class);
+                    assertThat(context).doesNotHaveBean("excelTemplateWriter");
                 });
     }
 

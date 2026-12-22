@@ -62,7 +62,7 @@ public final class ExcelResponses {
 
     /**
      * 生成导入模板。{@code options.rows()} 未设置时回落到 {@link ExcelTemplateOptions#DEFAULT_ROWS}；
-     * 要让行数随 {@code shepherd.excel.template.default-rows} 走，用带 {@code defaultRows} 的重载。
+     * 本类是静态工具，读不到配置；要让 {@code shepherd.excel.template.*} 生效，注入 {@link ExcelTemplateWriter}。
      */
     public static void writeTemplate(HttpServletResponse response, String fileName,
                                      Class<?> head, ExcelTemplateOptions options) {

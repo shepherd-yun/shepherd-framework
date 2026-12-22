@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 /**
  * 分批消费 + 逐行校验 + 错误收集。
@@ -25,6 +26,8 @@ class BatchReadListener<T> implements ReadListener<T> {
     private final @Nullable Validator validator;
     private final int batchSize;
     private final int maxRows;
+    /** 每读满一批行回调一次已读行数。按读取行数而非入库批次触发，整批校验不通过时进度也会走。 */
+    private final LongConsumer progress;
 
     private final List<T> buffer;
     /** 与 buffer 平行：缓冲中每条数据对应的 Excel 行号，用于回调失败时定位。 */
@@ -35,11 +38,13 @@ class BatchReadListener<T> implements ReadListener<T> {
     private long succeeded;
 
     BatchReadListener(Consumer<List<T>> consumer, @Nullable Validator validator,
-                      int batchSize, int maxRows) {
+                      int batchSize, int maxRows, LongConsumer progress) {
         this.consumer = consumer;
         this.validator = validator;
-        this.batchSize = batchSize;
+        // batch-size 配成 0 时按逐行提交处理，也避免进度取模除零
+        this.batchSize = Math.max(1, batchSize);
         this.maxRows = maxRows;
+        this.progress = progress;
         this.buffer = new ArrayList<>(batchSize);
         this.bufferRowNums = new ArrayList<>(batchSize);
     }
@@ -52,8 +57,13 @@ class BatchReadListener<T> implements ReadListener<T> {
         }
         total++;
         // 表头占第 1 行，第 n 条数据是第 n+1 行
-        int rowNum = (int) total + 1;
+        accept(data, (int) total + 1);
+        if (total % batchSize == 0) {
+            progress.accept(total);
+        }
+    }
 
+    private void accept(T data, int rowNum) {
         if (validator != null) {
             Set<ConstraintViolation<T>> violations = validator.validate(data);
             if (!violations.isEmpty()) {

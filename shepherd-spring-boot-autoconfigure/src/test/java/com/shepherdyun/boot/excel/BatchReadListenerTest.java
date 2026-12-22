@@ -13,11 +13,13 @@ class BatchReadListenerTest {
     /** 传 null 的 AnalysisContext：本类的逻辑不读 context，构造真实 context 只会增加噪音。 */
     private static final cn.idev.excel.context.AnalysisContext NO_CONTEXT = null;
 
+    private static final java.util.function.LongConsumer NO_PROGRESS = processed -> { };
+
     @Test
     void flushes_when_batch_is_full_and_again_at_the_end() {
         List<List<String>> batches = new ArrayList<>();
         BatchReadListener<String> listener =
-                new BatchReadListener<>(batch -> batches.add(List.copyOf(batch)), null, 2, 100);
+                new BatchReadListener<>(batch -> batches.add(List.copyOf(batch)), null, 2, 100, NO_PROGRESS);
 
         listener.invoke("a", NO_CONTEXT);
         listener.invoke("b", NO_CONTEXT);
@@ -40,7 +42,7 @@ class BatchReadListenerTest {
                 throw new IllegalStateException("写库唯一键冲突");
             }
             ok.add(List.copyOf(batch));
-        }, null, 2, 100);
+        }, null, 2, 100, NO_PROGRESS);
 
         listener.invoke("bad", NO_CONTEXT);
         listener.invoke("x", NO_CONTEXT);   // 第 1 批炸
@@ -61,7 +63,7 @@ class BatchReadListenerTest {
     @Test
     void exceeding_max_rows_aborts_with_too_many_rows() {
         BatchReadListener<String> listener =
-                new BatchReadListener<>(batch -> { }, null, 100, 2);
+                new BatchReadListener<>(batch -> { }, null, 100, 2, NO_PROGRESS);
 
         listener.invoke("a", NO_CONTEXT);
         listener.invoke("b", NO_CONTEXT);
@@ -76,11 +78,23 @@ class BatchReadListenerTest {
     void empty_input_flushes_nothing() {
         List<List<String>> batches = new ArrayList<>();
         BatchReadListener<String> listener =
-                new BatchReadListener<>(batch -> batches.add(List.copyOf(batch)), null, 2, 100);
+                new BatchReadListener<>(batch -> batches.add(List.copyOf(batch)), null, 2, 100, NO_PROGRESS);
 
         listener.doAfterAllAnalysed(NO_CONTEXT);
 
         assertThat(batches).isEmpty();
         assertThat(listener.total()).isZero();
+    }
+
+    @Test
+    void progress_counts_rows_read_even_when_the_batch_size_is_zero() {
+        List<Long> progress = new ArrayList<>();
+        BatchReadListener<String> listener =
+                new BatchReadListener<>(batch -> { }, null, 0, 100, progress::add);
+
+        listener.invoke("a", NO_CONTEXT);
+        listener.invoke("b", NO_CONTEXT);
+
+        assertThat(progress).containsExactly(1L, 2L);
     }
 }

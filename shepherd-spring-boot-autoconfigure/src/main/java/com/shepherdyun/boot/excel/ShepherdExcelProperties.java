@@ -26,7 +26,7 @@ public class ShepherdExcelProperties {
      */
     private int asyncThresholdRows = 5_000;
 
-    /** 错误行超过此数则落文件并截断 errors。 */
+    /** 导入结果里 errors 的条数上限，超过则截断；异步导入的错误文件不受此限，始终是全量。 */
     private int inlineErrorLimit = 200;
 
     private String exportKeyPrefix = "excel/export/";

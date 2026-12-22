@@ -41,8 +41,15 @@ public class ExcelImporter {
     }
 
     public <T> ExcelImportResult<T> read(InputStream in, Class<T> head, Consumer<List<T>> consumer) {
+        return read(in, head, consumer, new ExcelImportObserver() { });
+    }
+
+    /** 带观察者的重载：需要中间进度或未截断的全部错误时用。 */
+    public <T> ExcelImportResult<T> read(InputStream in, Class<T> head, Consumer<List<T>> consumer,
+                                         ExcelImportObserver observer) {
         BatchReadListener<T> listener = new BatchReadListener<>(
-                consumer, validator, properties.getBatchSize(), properties.getMaxRows());
+                consumer, validator, properties.getBatchSize(), properties.getMaxRows(),
+                observer::onProgress);
         try {
             FastExcel.read(in, head, listener).sheet().doRead();
         } catch (ExcelException ex) {
@@ -58,7 +65,9 @@ public class ExcelImporter {
         if (listener.total() == 0) {
             throw new ExcelException(ExcelErrorCode.EMPTY_FILE, "文件为空或无数据行");
         }
-        return ExcelImportResult.of(listener.total(), listener.succeeded(), listener.errors(),
+        List<ExcelRowError> errors = listener.errors();
+        observer.onErrors(errors);
+        return ExcelImportResult.of(listener.total(), listener.succeeded(), errors,
                 properties.getInlineErrorLimit(), null);
     }
 

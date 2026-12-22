@@ -7,7 +7,8 @@ import java.util.List;
 /**
  * 导入结果。
  *
- * @param errors          只保留前 {@code inlineLimit} 条；全量在 errorFileKey 指向的 Excel 里
+ * @param failed          失败的行数。一行可能有多条错误，因此不等于 errors 的条数
+ * @param errors          只保留前 {@code inlineLimit} 条；全量经 {@link ExcelImportObserver#onErrors} 取
  * @param errorsTruncated errors 是否被截断
  * @param errorFileKey    错误行 Excel 的 object key；未截断时为 null
  */
@@ -27,7 +28,7 @@ public record ExcelImportResult<T>(
         List<ExcelRowError> inline = truncated
                 ? List.copyOf(allErrors.subList(0, inlineLimit))
                 : List.copyOf(allErrors);
-        return new ExcelImportResult<>(total, succeeded, allErrors.size(),
+        return new ExcelImportResult<>(total, succeeded, total - succeeded,
                 inline, truncated, errorFileKey);
     }
 }

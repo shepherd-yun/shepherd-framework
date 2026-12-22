@@ -1,14 +1,16 @@
 package com.shepherdyun.boot.autoconfigure;
 
 import cn.idev.excel.FastExcel;
-import com.shepherdyun.boot.excel.AsyncExcelService;
 import com.shepherdyun.boot.excel.ExcelImporter;
-import com.shepherdyun.boot.excel.ExcelTaskController;
-import com.shepherdyun.boot.excel.ExcelTaskStore;
-import com.shepherdyun.boot.excel.RedisExcelTaskStore;
+import com.shepherdyun.boot.excel.ExcelTemplateWriter;
 import com.shepherdyun.boot.excel.ShepherdExcelProperties;
+import com.shepherdyun.boot.excel.task.AsyncExcelService;
+import com.shepherdyun.boot.excel.task.ExcelTaskController;
+import com.shepherdyun.boot.excel.task.ExcelTaskStore;
+import com.shepherdyun.boot.excel.task.RedisExcelTaskStore;
 import com.shepherdyun.boot.serialno.SerialNoGenerator;
 import com.shepherdyun.boot.storage.ObjectStorage;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +53,14 @@ public class ShepherdExcelAutoConfiguration {
     public ExcelImporter excelImporter(ShepherdExcelProperties properties,
                                        ObjectProvider<Validator> validator) {
         return new ExcelImporter(properties, validator.getIfAvailable());
+    }
+
+    /** 签名依赖 servlet API，非 web 应用只用导入时不装配。 */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnClass(HttpServletResponse.class)
+    public ExcelTemplateWriter excelTemplateWriter(ShepherdExcelProperties properties) {
+        return new ExcelTemplateWriter(properties);
     }
 
     @Configuration(proxyBeanMethods = false)
