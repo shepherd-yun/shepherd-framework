@@ -173,6 +173,24 @@ Long orgId = u.attributeLong("orgId");
 - token 过期之前值不会刷新。权限变了要么等过期，要么通过 `LoginTokenStore` 把用户踢下线。
 - 原来的四参构造器保留，attributes 为空时签出的 token 与之前完全一样。
 
+#### 认证失败的错误码与排查
+
+访问需要登录的接口时（`permit-urls` 里的接口不受影响，带着坏 token 也照常访问）：
+
+| 场景 | `code` | 日志 |
+|---|---|---|
+| 没带 token，或不是 `Bearer ` 开头 | `40100` | `debug` |
+| 已登出 / 被踢（`LoginTokenStore` 里没有） | `40100` | `info` 一行，带 userId 与 jti |
+| token 伪造、格式错误、密钥不一致、误用 refresh token | `40101` | `warn` 一行，带底层异常的类名与消息（`cause=null` 表示 token 类型不对，如误用 refresh token） |
+| token 过期 | `40102` | `info` 一行 |
+| `LoginTokenStore` 故障（如 Redis 不可用） | `50000` | `error` 带完整栈 |
+
+- 排查时拿响应里的 `traceId` 搜日志（日志格式需输出 MDC 的 `traceId`）。搜不到拒绝原因，基本就是没带 token。
+- 没带 token 的请求会被扫描器大量触发，所以只记 `debug`，需要时设 `logging.level.com.shepherdyun.boot.security=debug`。
+- Redis 故障不返回 `401xx`，否则前端会把在线用户全部登出。
+- 前端要做静默刷新时，可以在收到 `40102` 后先尝试刷新，失败再清登录态。
+- 这些错误码由 `JwtAuthenticationFilter` 与 `RestAuthEntryPoint` 配合给出，自定义 `AuthenticationEntryPoint` 后由你自己决定返回什么。
+
 #### 刷新 access token
 
 Starter 只提供 `JwtTokenProvider.parseRefresh`（验签 + 校验 `type=refresh`），刷新接口本身写在下游——它要按 userId 重新加载用户，这属于用户体系。推荐写法（每次刷新都换一个新 jti，旧 refresh token 只能用一次）：
