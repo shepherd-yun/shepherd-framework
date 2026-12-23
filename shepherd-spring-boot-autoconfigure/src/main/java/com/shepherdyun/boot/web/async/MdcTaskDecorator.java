@@ -1,6 +1,5 @@
 package com.shepherdyun.boot.web.async;
 
-import org.jspecify.annotations.Nullable;
 import org.slf4j.MDC;
 import org.springframework.core.task.TaskDecorator;
 
@@ -19,7 +18,7 @@ public class MdcTaskDecorator implements TaskDecorator {
 
     @Override
     public Runnable decorate(Runnable runnable) {
-        @Nullable Map<String, String> submitterContext = MDC.getCopyOfContextMap();
+        Map<String, String> submitterContext = MDC.getCopyOfContextMap();
         return () -> {
             if (submitterContext == null || submitterContext.isEmpty()) {
                 MDC.clear();
