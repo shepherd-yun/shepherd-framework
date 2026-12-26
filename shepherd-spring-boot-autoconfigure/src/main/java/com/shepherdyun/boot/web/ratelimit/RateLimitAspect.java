@@ -8,7 +8,6 @@ import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
-import org.jspecify.annotations.Nullable;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.context.expression.MethodBasedEvaluationContext;
 import org.springframework.core.DefaultParameterNameDiscoverer;
@@ -115,7 +114,7 @@ public class RateLimitAspect {
         }
         Expression expression = expressions.computeIfAbsent(keyExpression, parser::parseExpression);
         var context = new MethodBasedEvaluationContext(null, method, pjp.getArgs(), parameterNames);
-        @Nullable Object value = expression.getValue(context);
+        Object value = expression.getValue(context);
         if (value == null || value.toString().isBlank()) {
             return currentIp();
         }
@@ -133,7 +132,7 @@ public class RateLimitAspect {
 
     /** 取不到登录态时回落 IP：否则所有匿名请求会共享一个计数器，互相误伤。 */
     private String currentUser() {
-        @Nullable Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName())) {
             return "user:" + auth.getName();
         }
