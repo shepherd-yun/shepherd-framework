@@ -61,7 +61,7 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 
 ## 自动配置架构
 
-9 个 `@AutoConfiguration` 类全在 `com.shepherdyun.boot.autoconfigure`，注册在
+10 个 `@AutoConfiguration` 类全在 `com.shepherdyun.boot.autoconfigure`，注册在
 `src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`。
 **新增自动配置类必须手动加进这个文件**，否则永远不生效且没有任何报错。
 
@@ -72,6 +72,7 @@ mvn versions:set -DnewVersion=x.y.z -DprocessAllModules=true && mvn versions:com
 | `ShepherdMybatisAutoConfiguration` | classpath 有 MyBatis-Plus |
 | `ShepherdOpenApiAutoConfiguration` | classpath 有 springdoc |
 | `ShepherdRateLimitAutoConfiguration` | classpath 有 aspectj + redis **且容器里有 `StringRedisTemplate`** |
+| `ShepherdGlobalRateLimitAutoConfiguration` | `shepherd.rate-limit.global.enabled=true`（缺 `RateLimiter` 则启动失败） |
 | `ShepherdOperationLogAutoConfiguration` | classpath 有 aspectj + spring-tx 且 `shepherd.operation-log.enabled≠false`（不要求 Web 环境）；内置 JDBC 存储再要求 `shepherd.operation-log.store=jdbc`，此时缺 `JdbcTemplate` 或缺表都启动失败 |
 | `ShepherdStorageAutoConfiguration` | `shepherd.storage.enabled=true` |
 | `ShepherdSerialNoAutoConfiguration` | 有 `StringRedisTemplate`（缺则静默不装配） |

@@ -2,6 +2,7 @@ com.shepherdyun.boot.autoconfigure.ShepherdWebAutoConfiguration
 com.shepherdyun.boot.autoconfigure.ShepherdMybatisAutoConfiguration
 com.shepherdyun.boot.autoconfigure.ShepherdOpenApiAutoConfiguration
 com.shepherdyun.boot.autoconfigure.ShepherdRateLimitAutoConfiguration
+com.shepherdyun.boot.autoconfigure.ShepherdGlobalRateLimitAutoConfiguration
 com.shepherdyun.boot.autoconfigure.ShepherdSecurityAutoConfiguration
 com.shepherdyun.boot.autoconfigure.ShepherdStorageAutoConfiguration
 com.shepherdyun.boot.autoconfigure.ShepherdSerialNoAutoConfiguration

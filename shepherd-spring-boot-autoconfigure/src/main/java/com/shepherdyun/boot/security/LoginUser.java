@@ -2,6 +2,7 @@ package com.shepherdyun.boot.security;
 
 import org.jspecify.annotations.Nullable;
 
+import java.security.Principal;
 import java.util.List;
 import java.util.Map;
 
@@ -21,7 +22,7 @@ import java.util.Map;
  * </ul>
  */
 public record LoginUser(Long userId, String username, List<String> roles, String jti,
-                        Map<String, Object> attributes) {
+                        Map<String, Object> attributes) implements Principal {
 
     public LoginUser {
         roles = List.copyOf(roles);
@@ -31,6 +32,15 @@ public record LoginUser(Long userId, String username, List<String> roles, String
 
     public LoginUser(Long userId, String username, List<String> roles, String jti) {
         this(userId, username, roles, jti, Map.of());
+    }
+
+    /**
+     * 用户 id，即 {@code Authentication.getName()} 的取值，限流、防重、Excel 任务归属都靠它区分用户。
+     * 不实现 {@link Principal} 的话会回落到 {@code toString()}，其中的 jti 每次刷新 token 都变。
+     */
+    @Override
+    public String getName() {
+        return String.valueOf(userId);
     }
 
     public @Nullable Object attribute(String key) {

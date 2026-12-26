@@ -128,6 +128,19 @@ jar 内带 `META-INF/spring-configuration-metadata.json`（由 `spring-boot-conf
 | `shepherd.web.access-log.sensitive-keys` | `password,oldPassword,newPassword,token,accessToken,refreshToken,secret,idCard,phone` | JSON 中按 key 就地替换为 `***` |
 | `shepherd.web.access-log.exclude-paths` | `/actuator/**`、`/v3/api-docs/**`、`/swagger-ui/**` | Ant 风格 |
 
+### `shepherd.rate-limit.*`（需 `starter-web` 与 Redis）
+
+用法见下文「全局限流」。
+
+| 属性 | 默认值 | 说明 |
+|---|---|---|
+| `shepherd.rate-limit.global.enabled` | `false` | 开启全局限流。开启后容器里没有 `RateLimiter`（缺 Redis 或 AOP）则**启动失败** |
+| `shepherd.rate-limit.global.count` | `300` | 窗口内允许的最大请求数，所有接口合计 |
+| `shepherd.rate-limit.global.period` | `1m` | 时间窗长度 |
+| `shepherd.rate-limit.global.dimension` | `user` | `user`（未登录回落 IP）\| `ip` \| `global`（所有人共用）；不支持 `key` |
+| `shepherd.rate-limit.global.exclude-paths` | `/actuator/**`、`/v3/api-docs/**`、`/swagger-ui/**` | 不参与全局限流的路径。**List 绑定是整体替换**，要保留的默认项须一并抄进去 |
+| `shepherd.rate-limit.global.key-prefix` | `shepherd:rate:global:` | 多个应用共用一个 Redis 时要各自设置，否则计数会合并 |
+
 ### `shepherd.openapi.*`（需 `springdoc-openapi-starter-webmvc-ui` 在 classpath）
 
 | 属性 | 默认值 | 说明 |
@@ -319,6 +332,29 @@ public void sendSmsCode(@RequestBody @Valid SmsCodeRequest req) { ... }
 - **写错会直接报错**：`dimension = KEY` 但没写 `key`，或者写了 `key` 但 `dimension` 不是 `KEY`，调用时都抛 `IllegalStateException`。第二种如果静默按 IP 计数，「每个手机号 1 次」就会悄悄变成「每个 IP 1 次」。
 - 叠加的多个限流里，前面的一个已经拒绝时，后面的不再计数。被拒绝的那次调用本身仍然计入拒绝它的那个窗口，这和单个 `@RateLimit` 的行为一致。
 - Redis key 形如 `shepherd:rate:{类名#方法}:{次数}/{窗口}:{维度值}`。key 里带「次数/窗口」，是为了让叠加的限流各自计数。
+
+### 全局限流
+
+`@RateLimit` 按方法各自计数，换着接口刷就能绕开。想给所有接口设一个总量上限，不用逐个加注解，开启全局限流即可：
+
+```yaml
+shepherd:
+  rate-limit:
+    global:
+      enabled: true
+      count: 300
+      period: 1m
+      exclude-paths:          # 整体替换默认值
+        - /actuator/**
+        - /v3/api-docs/**
+        - /swagger-ui/**
+        - /api/worker/**      # 机器间调用、高频轮询的接口要排除
+```
+
+- 同一用户（未登录则同一 IP）访问所有 controller 接口合计计数，超出返回 `42900`。静态资源不计，SSE 等异步接口只计一次。
+- **与 `@RateLimit` 叠加生效**：短信、登录等需要更严格限制的接口仍要单独加注解。
+- **Redis 故障时放行**并记 WARN 日志，避免所有接口一起不可用；`@RateLimit` 则会报错，不放行。
+- **被安全链拒绝的请求（`401xx`）不计数**：限流在 Spring MVC 拦截器里执行，晚于安全链。DDoS 这类大流量攻击要在 CDN 或网关层防。
 
 ## 操作日志
 
@@ -797,6 +833,7 @@ shepherd:
 - **`ClientIps` 依赖的 `X-Forwarded-For` / `X-Real-IP` 是客户端可伪造的请求头**。没有可信反向代理覆写它们时，`IP` 维度限流（包括 `USER`、`KEY` 取不到值时回落到的 IP）只是「防误触」量级的措施，不具备对抗恶意流量的安全强度。
 - **Starter 的 `TaskDecorator` 标了 `@ConditionalOnMissingBean(TaskDecorator.class)`**：下游一旦自定义 `TaskDecorator`，Starter 让位，traceId 透传需下游自行实现。这是必须的——Boot 用 `ObjectProvider` 取唯一 `TaskDecorator`，两个并存会被**静默跳过**，透传双双失效且无任何报错。
 - **`@RepeatSubmit` / `@RateLimit` 需要 AOP 与 Redis 同时在场**（`spring-boot-starter-aspectj` + `spring-boot-starter-data-redis`）。缺任一则两个 Aspect 静默不装配——它们是可选增强能力，没有 fail-fast 的理由，但后果是注解写了却不生效，需自行确认依赖到位。
+- **全局限流缺 Redis 时启动失败**，与上一条不同：它是使用方显式开启的，静默跳过会让人误以为有防护。
 - **限流与防重先于事务和操作日志执行**：被 `@RateLimit` / `@RepeatSubmit` 拒绝的请求不会开启事务，也不产生操作日志，否则刷接口会变成刷库。参数校验失败、无权限等在进入方法前就被拒绝的请求同样不产生操作日志。
 - **操作日志不自动拦截 SQL，字段变更由业务代码显式提交**：自动拦截要解析 SQL，解析失败就会漏记，还会给每次更新加一次查询；MyBatis-Plus 自带的 `DataChangeRecorderInnerInterceptor` 也已废弃。绕过应用直接改库的操作记录不到，这类合规要求应使用数据库触发器或 binlog 订阅。
 - **操作日志的内置存储不默认开启**：成功日志写失败会让业务回滚，没建表就自动启用会使所有带注解的操作失败。表名和列固定，不可配置；要定制就自己实现 `OperationLogRecorder`。
