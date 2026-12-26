@@ -2,10 +2,14 @@ package com.shepherdyun.boot.web.ratelimit;
 
 import com.shepherdyun.boot.web.code.CommonResultCode;
 import com.shepherdyun.boot.web.exception.BizException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -38,6 +42,9 @@ class RateLimitAspectTest {
 
         @RateLimit(count = 1, dimension = RateLimit.Dimension.GLOBAL, message = "挤爆了")
         String global() { return "ok"; }
+
+        @RateLimit(dimension = RateLimit.Dimension.USER)
+        String byUser() { return "ok"; }
 
         String unguarded() { return "free"; }
 
@@ -73,6 +80,11 @@ class RateLimitAspectTest {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/things");
         request.setRemoteAddr("203.0.113.7");
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -199,6 +211,18 @@ class RateLimitAspectTest {
         assertThatThrownBy(() -> proxy.expressionWithoutKeyDimension("13800000001"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Dimension.KEY");
+    }
+
+    /** 匿名 principal 的名字下游可以改，所以按 token 类型识别，不能比对默认名 anonymousUser。 */
+    @Test
+    void renamed_anonymous_principal_still_falls_back_to_client_ip() {
+        SecurityContextHolder.getContext().setAuthentication(new AnonymousAuthenticationToken(
+                "k", "guest", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
+
+        proxy.byUser();
+
+        assertThat(limiter.counts.keySet()).singleElement()
+                .satisfies(k -> assertThat(k).endsWith(":ip:203.0.113.7"));
     }
 
     @Test

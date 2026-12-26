@@ -2,10 +2,14 @@ package com.shepherdyun.boot.web.ratelimit;
 
 import com.shepherdyun.boot.web.code.CommonResultCode;
 import com.shepherdyun.boot.web.exception.BizException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.json.JsonMapper;
@@ -65,6 +69,11 @@ class RepeatSubmitAspectTest {
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
     void first_submission_passes_through() {
         assertThat(proxy.submit("a")).isEqualTo("done:a");
@@ -101,6 +110,18 @@ class RepeatSubmitAspectTest {
         assertThatThrownBy(proxy::custom)
                 .isInstanceOf(BizException.class)
                 .hasMessage("别点那么快");
+    }
+
+    /** 匿名 principal 的名字下游可以改，所以按 token 类型识别，不能比对默认名 anonymousUser。 */
+    @Test
+    void renamed_anonymous_principal_still_falls_back_to_client_ip() {
+        SecurityContextHolder.getContext().setAuthentication(new AnonymousAuthenticationToken(
+                "k", "guest", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
+
+        proxy.submit("a");
+
+        assertThat(guard.acquired.keySet()).singleElement()
+                .satisfies(k -> assertThat(k).contains("203.0.113.7").doesNotContain("guest"));
     }
 
     @Test
